@@ -33,9 +33,12 @@ h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spa
 .status{color:var(--muted);font-size:12px}
 .status .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:5px}
 .status.offline .dot{background:var(--danger)}
+.grouptoggles{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.gtoggle{font-size:12px;padding:3px 10px;border-radius:999px;opacity:.55;text-decoration:line-through}
+.gtoggle.on{opacity:1;text-decoration:none;background:#2a3b5c;border-color:#3d5687}
 .mode{font-size:12px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
 .mode.edit{color:var(--ok);border-color:#2f6b40}
-main{display:grid;grid-template-columns:340px repeat(3,minmax(280px,1fr));gap:12px;padding:12px 16px;height:calc(100vh - 56px)}
+main{display:grid;grid-template-columns:340px repeat(var(--groups,3),minmax(300px,1fr));gap:12px;padding:12px 16px;height:calc(100vh - 56px);overflow-x:auto}
 .col{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0}
 .col.drop{outline:2px dashed var(--accent);outline-offset:-2px}
 .colhead{padding:10px 12px;border-bottom:1px solid var(--line)}
@@ -110,7 +113,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .dlgfoot{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2b1e1e;border:1px solid #6b2f2f;color:#ffd0cc;padding:8px 14px;border-radius:8px;display:none;z-index:50;max-width:90vw}
 #toast.info{background:#1e2b22;border-color:#2f6b40;color:#d4f5dc}
-@media (max-width:1300px){main{grid-template-columns:320px 1fr 1fr;height:auto}.col{max-height:80vh}}
+@media (max-width:1300px){main{grid-template-columns:320px repeat(var(--groups,3),minmax(300px,1fr));height:auto}.col{max-height:80vh}}
 @media (max-width:900px){main{grid-template-columns:1fr;padding:12px 16px}.col{max-height:none}.colbody{max-height:70vh}}
 </style>
 </head>
@@ -118,6 +121,9 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 <header>
   <h1>Hysteria Forever · Raid Roster</h1>
   <span id="status" class="status"><span class="dot"></span><span id="statustxt">Loading…</span></span>
+  <span class="spacer"></span>
+  <span class="grouptoggles"><span class="small">Show:</span><span id="groupToggles" class="grouptoggles"></span>
+    <button id="addGroupBtn" class="chipbtn" title="Create a new group for everyone">+ New group</button></span>
 </header>
 <main id="main">
   <section class="col" id="bench" data-drop="bench">
@@ -366,7 +372,7 @@ function renderBench() {
         el("span", {class:"specicons"}, c.specs.map(s => specIcon(c.cls, s))),
         el("span", {class:"specs"}, c.specs.map(s => SHORT[s] || s).join(" / ")),
         where ? el("span", {class:"badge where"}, where.g.name) : null,
-        !where ? el("span", {class:"quick editonly"}, S.groups.map((g, i) =>
+        !where ? el("span", {class:"quick editonly"}, S.groups.map((g, i) => isHidden(g) ? null :
           el("button", {title:"Add to " + g.name, onclick: () => op({op:"assign", pid:p.id, cid:c.id, gid:g.id})}, String(i + 1)))) : null,
         el("button", {class:"icon editonly", title:"Edit player", onclick: () => openPlayer(p)}, "✎"));
       list.append(item);
@@ -376,10 +382,40 @@ function renderBench() {
   $("#benchCount").textContent = `${S.players.length} players · ${shown} shown`;
 }
 
+// Show/hide groups: a per-viewer preference (this browser only), stored as the hidden group ids
+let hiddenGroups = new Set();
+try { hiddenGroups = new Set(JSON.parse(localStorage.getItem("hiddenGroups") || "[]")); } catch (e) {}
+const isHidden = g => hiddenGroups.has(g.id);
+function toggleGroup(g) {
+  isHidden(g) ? hiddenGroups.delete(g.id) : hiddenGroups.add(g.id);
+  try { localStorage.setItem("hiddenGroups", JSON.stringify([...hiddenGroups])); } catch (e) {}
+  render();
+}
+// small trash-can icon (inline SVG so it looks the same in every browser/font)
+function trashIcon() {
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("width", "13"); svg.setAttribute("height", "13");
+  svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.5");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5");
+  svg.append(path);
+  return svg;
+}
+function renderGroupToggles() {
+  $("#groupToggles").replaceChildren(...S.groups.map((g, i) =>
+    el("button", {class:"chipbtn gtoggle" + (isHidden(g) ? "" : " on"), title: (isHidden(g) ? "Show " : "Hide ") + g.name,
+      onclick: () => toggleGroup(g)}, `${i + 1}. ${g.name}`)));
+}
+
 function renderGroups() {
   const main = $("#main"), scroll = {};
-  main.querySelectorAll(".col.grp").forEach(n => { scroll[n.dataset.drop] = n.querySelector(".colbody").scrollTop; n.remove(); });
-  for (const g of S.groups) {
+  renderGroupToggles();
+  main.querySelectorAll(".col.grp, .allhidden").forEach(n => { if (n.dataset.drop) scroll[n.dataset.drop] = n.querySelector(".colbody").scrollTop; n.remove(); });
+  const visible = S.groups.filter(g => !isHidden(g));
+  main.style.setProperty("--groups", Math.max(1, visible.length));
+  if (!visible.length) main.append(el("section", {class:"col allhidden"},
+    el("div", {class:"empty"}, S.groups.length ? "All groups are hidden — use the Show buttons at the top." : "No groups yet — click + New group at the top.")));
+  for (const g of visible) {
     const col = renderGroup(g);
     main.append(col);
     col.querySelector(".colbody").scrollTop = scroll[g.id] || 0;
@@ -475,6 +511,12 @@ function renderGroup(g) {
     el("div", {class:"row"},
       el("span", {class:"ttl"}, g.name),
       el("button", {class:"icon editonly", title:"Rename / size", onclick: () => editGroup(g)}, "✎"),
+      el("button", {class:"icon", title:"Hide this group (only for you)", onclick: () => toggleGroup(g)}, "👁"),
+      el("button", {class:"icon", title:"Delete group", onclick: async () => {
+        if (await askConfirm(`Delete ${g.name}?`,
+            `This deletes the group for everyone.` + (g.slots.length ? ` Its ${g.slots.length} players go back to the Players list.` : ""),
+            "Delete group")) op({op:"deleteGroup", gid:g.id});
+      }}, trashIcon()),
       el("span", {class:"spacer"}),
       el("span", {class:"small", title:"In raid / max size, plus bench"}, `${active.length}/${g.size}` + (benched.length ? ` · ${benched.length} bench` : "")),
       el("button", {class:"icon", title:"Copy roster as text (for Discord)", onclick: () => copyGroup(g)}, "⧉")),
@@ -647,6 +689,10 @@ function askConfirm(title, msg, okLabel) {
 }
 document.querySelectorAll("dialog").forEach(d => d.addEventListener("close", () => requestRender()));
 $("#addPlayerBtn").onclick = () => openPlayer(null);
+$("#addGroupBtn").onclick = async () => {
+  const name = prompt("Name of the new group:", `Raid ${S.groups.length + 1}`);
+  if (name != null) op({op:"addGroup", name});
+};
 
 // ---------- filters ----------
 $("#search").oninput = e => { filt.q = e.target.value; renderBench(); };

@@ -201,6 +201,18 @@ export function applyOp(st, op) {
       }
       break;
     }
+    case "addGroup": {
+      const name = cleanName(op.name);
+      if (st.groups.length >= 12) throw new OpError("At most 12 groups");
+      st.groups.push({id: newId(st, "g"), name, size: 40, leader: null, slots: []});
+      break;
+    }
+    case "deleteGroup": {
+      // its players simply go back to the Players list
+      const g = findGroup(st, op.gid);
+      st.groups.splice(st.groups.indexOf(g), 1);
+      break;
+    }
     case "clearGroup": {
       const g = findGroup(st, op.gid);
       g.slots = []; g.leader = null;
