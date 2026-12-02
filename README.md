@@ -17,6 +17,8 @@ Anyone with the link can view and edit; changes appear on everyone's screen inst
 - The previous 50 versions: `rosters/main/backups/0..49` (slot = version % 50).
   To restore one, open the page, press F12 and run in the console:
   `rosterAdmin.importState(<state object from the backup>)`
+- Local copy: `python tools/backup_roster.py` saves the live roster to `backups/roster-<date>-<time>-v<version>.json`
+  (read-only, git-ignored). Restore the same way, using the file's `state`.
 
 ## Local testing
 ```
