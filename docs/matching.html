@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Hysteria · Discord name matching</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2b303b; --text:#e6e6e6; --muted:#8b93a3;
+  --gold:#e8c46a; --danger:#e5605b; --ok:#5fbf77; --warn:#ffb35c;
+  --Warrior:#C69B6D; --Warlock:#8788EE; --Mage:#3FC7EB; --Priest:#FFFFFF; --Druid:#FF7C0A;
+  --Shaman:#0070DD; --Paladin:#F48CBA; --Rogue:#FFF468; --Hunter:#AAD372;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button:hover{border-color:#4a5262}
+select,input[type=text]{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+a{color:#8fb8ff}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
+h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
+.spacer{flex:1}
+.small{font-size:12px;color:var(--muted)}
+main{padding:12px 16px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
+.phead{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ttl{font-family:Cinzel,serif;font-weight:700;font-size:16px}
+.chip{font-size:12px;padding:3px 10px;border-radius:999px}
+.chip.on{background:#2a3b5c;border-color:#3d5687}
+.chip b{font-weight:700}
+.counts{display:flex;gap:16px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--line)}
+.counts div{display:flex;flex-direction:column}
+.counts b{font-size:20px}
+.bar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--panel2);margin:0 12px 10px}
+table{width:100%;border-collapse:collapse}
+th{position:sticky;top:var(--hdr,50px);background:var(--panel);text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer;white-space:nowrap}
+th:hover{color:var(--text)}
+td{padding:4px 8px;border-bottom:1px solid #20242d;vertical-align:middle}
+tr:hover td{background:var(--panel2)}
+.name{font-weight:600;white-space:nowrap}
+.realm{color:var(--muted);font-weight:400}
+.ico{width:18px;height:18px;border-radius:50%;vertical-align:middle;margin-right:6px;border:1px solid #000}
+.st{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid;white-space:nowrap}
+.st.matched{color:var(--ok);border-color:#2f6b40}
+.st.review{color:var(--warn);border-color:#6b4a23}
+.st.unmatched{color:var(--danger);border-color:#6b2f2f}
+.reason{color:var(--muted);font-size:12px}
+.empty{color:var(--muted);text-align:center;padding:30px 8px}
+.msg{max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
+ul.plain{list-style:none;margin:0;padding:6px 12px 12px;max-height:70vh;overflow:auto}
+ul.plain li{padding:2px 0;border-bottom:1px solid #20242d}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1e2b22;border:1px solid #2f6b40;color:#d4f5dc;padding:8px 14px;border-radius:8px;display:none;z-index:50}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}.hide-sm{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Hysteria · Discord name matching</h1>
+  <span id="updated" class="small"></span>
+  <span class="spacer"></span>
+  <a href="./" class="small">← Raid roster</a>
+</header>
+<div id="app"><div class="msg">Loading…</div></div>
+<div id="toast"></div>
+
+<script type="module">
+// Read-only view of which guild characters are matched to a Discord member. The data is one Firestore
+// document, matching/<key>, written by the guild sync tools. <key> is a long random secret carried in
+// this page's link (#k=...): the Firestore rules allow reading it only by its exact key.
+import { firebaseConfig } from "./firebase-config.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+};
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 3000);
+}
+function copy(text, what) {
+  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject())
+    .then(() => toast("Copied " + what)).catch(() => prompt("Copy this:", text));
+}
+new ResizeObserver(() => document.documentElement.style.setProperty("--hdr", $("header").offsetHeight + "px")).observe($("header"));
+
+const STATUSES = ["matched", "review", "unmatched"];
+const STATUS_LABEL = {matched: "Matched", review: "Needs review", unmatched: "Not matched"};
+const STATUS_COLOR = {matched: "var(--ok)", review: "var(--warn)", unmatched: "var(--danger)"};
+const CLASSES = ["Warrior", "Warlock", "Mage", "Priest", "Druid", "Shaman", "Paladin", "Rogue", "Hunter"];
+const clsName = c => c ? String(c).charAt(0).toUpperCase() + String(c).slice(1).toLowerCase() : "";
+const splitChar = ch => { const i = String(ch).indexOf("-"); return i < 0 ? [String(ch), ""] : [ch.slice(0, i), ch.slice(i + 1)]; };
+const confText = c => c == null || c === "" ? "" : typeof c === "number" ? (c <= 1 ? Math.round(c * 100) + "%" : String(c)) : String(c);
+const confNum = c => typeof c === "number" ? (c <= 1 ? c * 100 : c) : -1;
+
+let D = null;
+const view = {status: "", q: "", cls: "", sort: "status", dir: 1};
+
+// the key: from the link (#k=...) or remembered from an earlier visit on this browser
+const fromHash = new URLSearchParams(location.hash.slice(1)).get("k");
+if (fromHash) try { localStorage.setItem("matchingKey", fromHash); } catch (e) {}
+const KEY = fromHash || (() => { try { return localStorage.getItem("matchingKey"); } catch (e) { return null; } })();
+
+function message(text) { $("#app").replaceChildren(el("div", {class: "msg"}, text)); }
+
+function rows() {
+  const q = view.q.toLowerCase();
+  const list = (D.chars || []).filter(c =>
+    (!view.status || c.status === view.status) &&
+    (!view.cls || clsName(c.class) === view.cls) &&
+    (!q || String(c.char).toLowerCase().includes(q) || String(c.discordName || "").toLowerCase().includes(q)));
+  const key = {
+    status: c => STATUSES.indexOf(c.status), char: c => String(c.char).toLowerCase(), class: c => clsName(c.class),
+    level: c => Number(c.level) || 0, rank: c => String(c.rank ?? ""), discord: c => String(c.discordName || "").toLowerCase(),
+    confidence: c => confNum(c.confidence),
+  }[view.sort];
+  return list.sort((a, b) => {
+    const x = key(a), y = key(b);
+    return (x < y ? -1 : x > y ? 1 : 0) * view.dir || String(a.char).localeCompare(String(b.char));
+  });
+}
+
+function render() {
+  const chars = D.chars || [];
+  const n = {matched: 0, review: 0, unmatched: 0};
+  for (const c of chars) if (c.status in n) n[c.status]++;
+  const total = chars.length || 1;
+  const list = rows();
+
+  const th = (k, label, cls = "") => el("th", {class: cls, onclick: () => {
+    view.dir = view.sort === k ? -view.dir : 1; view.sort = k; render(); }},
+    label + (view.sort === k ? (view.dir > 0 ? " ▲" : " ▼") : ""));
+  const unmatchedNames = chars.filter(c => c.status === "unmatched").map(c => splitChar(c.char)[0]).sort((a, b) => a.localeCompare(b));
+
+  const left = el("section", {class: "panel"},
+    el("div", {class: "counts"},
+      el("div", {}, el("b", {}, String(chars.length)), el("span", {class: "small"}, "guild characters")),
+      STATUSES.map(s => el("div", {style: `color:${STATUS_COLOR[s]}`}, el("b", {}, String(n[s])),
+        el("span", {class: "small"}, `${STATUS_LABEL[s]} · ${Math.round(100 * n[s] / total)}%`)))),
+    el("div", {class: "bar"}, STATUSES.map(s => el("div", {style: `background:${STATUS_COLOR[s]};width:${100 * n[s] / total}%`}))),
+    el("div", {class: "phead"},
+      el("button", {class: "chip" + (view.status ? "" : " on"), onclick: () => { view.status = ""; render(); }}, "All"),
+      STATUSES.map(s => el("button", {class: "chip" + (view.status === s ? " on" : ""), onclick: () => { view.status = s; render(); }},
+        STATUS_LABEL[s] + " ", el("b", {}, String(n[s])))),
+      el("input", {type: "text", id: "q", placeholder: "Search character or Discord name…", value: view.q, style: "flex:1;min-width:180px",
+        oninput: e => { view.q = e.target.value; renderTable(); }}),
+      el("select", {onchange: e => { view.cls = e.target.value; render(); }},
+        el("option", {value: ""}, "All classes"),
+        CLASSES.map(c => el("option", {value: c, selected: view.cls === c, style: `color:var(--${c})`}, c))),
+      el("button", {title: "Copy the shown character names, one per line", onclick: () =>
+        copy(rows().map(c => splitChar(c.char)[0]).join("\n"), `${rows().length} names`)}, "Copy shown")),
+    el("div", {id: "tablebox"}));
+  // table headers are kept so typing in the search box doesn't lose focus
+  left.querySelector("#tablebox").append(el("table", {},
+    el("thead", {}, el("tr", {}, th("char", "Character"), th("class", "Class", "hide-sm"), th("level", "Lvl", "hide-sm"),
+      th("rank", "Rank", "hide-sm"), th("status", "Status"), th("discord", "Discord name"), th("confidence", "Conf.", "hide-sm"),
+      el("th", {class: "hide-sm"}, "Why"))),
+    el("tbody", {id: "tbody"})));
+
+  const right = el("aside", {},
+    el("section", {class: "panel"},
+      el("div", {class: "phead"}, el("span", {class: "ttl"}, "To whisper"), el("span", {class: "small"}, `${unmatchedNames.length} not matched`),
+        el("span", {class: "spacer"}),
+        el("button", {onclick: () => copy(unmatchedNames.join("\n"), `${unmatchedNames.length} unmatched names`)}, "Copy")),
+      unmatchedNames.length ? el("ul", {class: "plain"}, unmatchedNames.map(x => el("li", {}, x)))
+                            : el("div", {class: "empty"}, "Everyone is matched.")),
+    (D.discordUnmatched || []).length ? el("section", {class: "panel", style: "margin-top:12px"},
+      el("div", {class: "phead"}, el("span", {class: "ttl"}, "Discord, no character"),
+        el("span", {class: "small"}, `${D.discordUnmatched.length} members`)),
+      el("ul", {class: "plain"}, [...D.discordUnmatched].map(m => String(m.display ?? m)).sort((a, b) => a.localeCompare(b))
+        .map(x => el("li", {}, x)))) : null);
+
+  const focused = document.activeElement && document.activeElement.id === "q";
+  $("#app").replaceChildren(el("main", {}, left, right));
+  renderTable(list);
+  if (focused) { const q = $("#q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+}
+
+function renderTable(list = rows()) {
+  const body = $("#tbody");
+  if (!list.length) { body.replaceChildren(el("tr", {}, el("td", {colspan: 8, class: "empty"}, "No characters match."))); return; }
+  body.replaceChildren(...list.map(c => {
+    const [name, realm] = splitChar(c.char), cls = clsName(c.class);
+    return el("tr", {},
+      el("td", {class: "name", style: CLASSES.includes(cls) ? `color:var(--${cls})` : ""},
+        CLASSES.includes(cls) ? el("img", {class: "ico", alt: "", loading: "lazy", referrerpolicy: "no-referrer",
+          src: `https://wow.zamimg.com/images/wow/icons/medium/classicon_${cls.toLowerCase()}.jpg`}) : null,
+        name, realm ? el("span", {class: "realm"}, "-" + realm) : null),
+      el("td", {class: "hide-sm"}, cls),
+      el("td", {class: "hide-sm"}, c.level ?? ""),
+      el("td", {class: "hide-sm"}, c.rank ?? ""),
+      el("td", {}, el("span", {class: "st " + c.status}, STATUS_LABEL[c.status] || c.status || "")),
+      el("td", {}, c.discordName || ""),
+      el("td", {class: "hide-sm"}, confText(c.confidence)),
+      el("td", {class: "reason hide-sm"}, c.reason || ""));
+  }));
+}
+
+function accept(data) {
+  D = data;
+  const t = D.updatedAt;
+  const when = t == null ? null : typeof t === "number" ? new Date(t < 1e12 ? t * 1000 : t)
+    : t.toDate ? t.toDate() : new Date(t);
+  $("#updated").textContent = (when && !isNaN(when) ? "Updated " + when.toLocaleString() : "") + (D.guild ? " · " + D.guild : "");
+  render();
+}
+window.matchingPreview = accept; // for local testing with sample data from the console
+
+if (!KEY) message("This page needs its private link (ask an officer). The link ends with #k=…");
+else if (!firebaseConfig || !firebaseConfig.projectId) message("Not configured.");
+else {
+  const db = getFirestore(initializeApp(firebaseConfig));
+  onSnapshot(doc(db, "matching", KEY), snap => {
+    if (!snap.exists()) message("No matching data has been published yet.");
+    else accept(snap.data());
+  }, err => message(err.code === "permission-denied"
+    ? "This link's key isn't valid, or the page's access rule hasn't been published yet."
+    : "Could not load: " + err.message));
+}
+</script>
+</body>
+</html>

@@ -21,6 +21,13 @@ service cloud.firestore {
         allow delete: if false;
       }
     }
+    // Guild-character ↔ Discord name matching (matching.html). Written only by the sync tools with
+    // the service account. Readable only by someone who knows the document's long random key, which
+    // is in the secret page link and nowhere in this repo; listing the collection is not allowed.
+    match /matching/{key} {
+      allow get: if key.size() >= 32;
+      allow list, write: if false;
+    }
     // everything else is closed
     match /{document=**} {
       allow read, write: if false;

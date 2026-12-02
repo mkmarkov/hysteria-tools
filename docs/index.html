@@ -146,6 +146,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <h1>Hysteria Forever · Raid Roster</h1>
   <span id="status" class="status"><span class="dot"></span><span id="statustxt">Loading…</span></span>
   <span class="spacer"></span>
+  <a id="matchingLink" href="matching.html" class="small" style="display:none;color:#8fb8ff">Discord matching</a>
   <button id="benchToggle" class="chipbtn" title="Show / hide the Players list (only for you)">Players</button>
   <span class="grouptoggles"><span class="small">Show:</span><span id="groupToggles" class="grouptoggles"></span>
     <button id="addGroupBtn" class="chipbtn" title="Create a new group for everyone">+ New group</button></span>
@@ -655,6 +656,8 @@ function setBenchShown(on) {
 }
 $("#benchToggle").onclick = () => setBenchShown(document.body.classList.contains("nobench"));
 setBenchShown(!localStorage.getItem("benchHidden"));
+// link to the Discord name-matching page, only in browsers that have opened its private link
+try { if (localStorage.getItem("matchingKey")) $("#matchingLink").style.display = ""; } catch (e) {}
 
 function copyGroup(g) {
   const all = g.slots.map(s => { const p = player(s.pid); return {s, p, c: charOf(p, s.cid)}; }).filter(x => x.p && x.c);
