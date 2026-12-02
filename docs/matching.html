@@ -47,12 +47,15 @@ tr:hover td{background:var(--panel2)}
 .ico{width:18px;height:18px;border-radius:50%;vertical-align:middle;margin-right:6px;border:1px solid #000}
 .st{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid;white-space:nowrap}
 .st.matched{color:var(--ok);border-color:#2f6b40}
+.st.identified{color:#8fb8ff;border-color:#2f4a6b}
 .st.review{color:var(--warn);border-color:#6b4a23}
+.newb{font-size:10px;padding:0 5px;border-radius:4px;border:1px solid #2f6b40;color:var(--ok);margin-left:4px}
+ul.plain li .small{float:right}
 .st.unmatched{color:var(--danger);border-color:#6b2f2f}
 .reason{color:var(--muted);font-size:12px}
 .empty{color:var(--muted);text-align:center;padding:30px 8px}
 .msg{max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
-ul.plain{list-style:none;margin:0;padding:6px 12px 12px;max-height:70vh;overflow:auto}
+ul.plain{list-style:none;margin:0;padding:6px 12px 12px;max-height:38vh;overflow:auto}
 ul.plain li{padding:2px 0;border-bottom:1px solid #20242d}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1e2b22;border:1px solid #2f6b40;color:#d4f5dc;padding:8px 14px;border-radius:8px;display:none;z-index:50}
 @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}.hide-sm{display:none}}
@@ -98,17 +101,24 @@ function copy(text, what) {
 }
 new ResizeObserver(() => document.documentElement.style.setProperty("--hdr", $("header").offsetHeight + "px")).observe($("header"));
 
-const STATUSES = ["matched", "review", "unmatched"];
-const STATUS_LABEL = {matched: "Matched", review: "Needs review", unmatched: "Not matched"};
-const STATUS_COLOR = {matched: "var(--ok)", review: "var(--warn)", unmatched: "var(--danger)"};
+// matched: Discord nickname shows the character · identified: owner known (note / old nickname) but the nickname
+// doesn't show it yet · review: low-confidence or conflicting · unmatched: no Discord member found
+const STATUSES = ["matched", "identified", "review", "unmatched"];
+const STATUS_LABEL = {matched: "Matched", identified: "Identified", review: "Needs review", unmatched: "Not matched"};
+const STATUS_COLOR = {matched: "var(--ok)", identified: "#8fb8ff", review: "var(--warn)", unmatched: "var(--danger)"};
+const STATUS_HELP = {matched: "Discord nickname shows this character (officer note gets MATCHED)",
+  identified: "Owner known from a note or old nickname, but the Discord nickname doesn't show the character yet",
+  review: "Low-confidence or conflicting match", unmatched: "No Discord member found"};
+const WHISPER = ["unmatched", "identified"]; // the people to whisper about their Discord nickname
 const CLASSES = ["Warrior", "Warlock", "Mage", "Priest", "Druid", "Shaman", "Paladin", "Rogue", "Hunter"];
 const clsName = c => c ? String(c).charAt(0).toUpperCase() + String(c).slice(1).toLowerCase() : "";
 const splitChar = ch => { const i = String(ch).indexOf("-"); return i < 0 ? [String(ch), ""] : [ch.slice(0, i), ch.slice(i + 1)]; };
 const confText = c => c == null || c === "" ? "" : typeof c === "number" ? (c <= 1 ? Math.round(c * 100) + "%" : String(c)) : String(c);
-const confNum = c => typeof c === "number" ? (c <= 1 ? c * 100 : c) : -1;
+const CONF_RANK = {high: 3, medium: 2, low: 1};
+const confNum = c => typeof c === "number" ? (c <= 1 ? c * 100 : c) : CONF_RANK[String(c).toLowerCase()] ?? -1;
 
 let D = null;
-const view = {status: "", q: "", cls: "", sort: "status", dir: 1};
+const view = {status: "", q: "", cls: "", sort: "status", dir: 1, newOnly: false};
 
 // the key: from the link (#k=...) or remembered from an earlier visit on this browser
 const fromHash = new URLSearchParams(location.hash.slice(1)).get("k");
@@ -136,7 +146,7 @@ function rows() {
 
 function render() {
   const chars = D.chars || [];
-  const n = {matched: 0, review: 0, unmatched: 0};
+  const n = Object.fromEntries(STATUSES.map(s => [s, 0]));
   for (const c of chars) if (c.status in n) n[c.status]++;
   const total = chars.length || 1;
   const list = rows();
@@ -144,17 +154,19 @@ function render() {
   const th = (k, label, cls = "") => el("th", {class: cls, onclick: () => {
     view.dir = view.sort === k ? -view.dir : 1; view.sort = k; render(); }},
     label + (view.sort === k ? (view.dir > 0 ? " ▲" : " ▼") : ""));
-  const unmatchedNames = chars.filter(c => c.status === "unmatched").map(c => splitChar(c.char)[0]).sort((a, b) => a.localeCompare(b));
+  const unmatchedNames = chars.filter(c => WHISPER.includes(c.status)).map(c => splitChar(c.char)[0]).sort((a, b) => a.localeCompare(b));
+  const dUn = (D.discordUnmatched || []).map(m => typeof m === "object" && m ? m : {display: String(m)});
+  const dShown = view.newOnly ? dUn.filter(m => m.new) : dUn;
 
   const left = el("section", {class: "panel"},
     el("div", {class: "counts"},
       el("div", {}, el("b", {}, String(chars.length)), el("span", {class: "small"}, "guild characters")),
-      STATUSES.map(s => el("div", {style: `color:${STATUS_COLOR[s]}`}, el("b", {}, String(n[s])),
+      STATUSES.map(s => el("div", {style: `color:${STATUS_COLOR[s]}`, title: STATUS_HELP[s]}, el("b", {}, String(n[s])),
         el("span", {class: "small"}, `${STATUS_LABEL[s]} · ${Math.round(100 * n[s] / total)}%`)))),
     el("div", {class: "bar"}, STATUSES.map(s => el("div", {style: `background:${STATUS_COLOR[s]};width:${100 * n[s] / total}%`}))),
     el("div", {class: "phead"},
       el("button", {class: "chip" + (view.status ? "" : " on"), onclick: () => { view.status = ""; render(); }}, "All"),
-      STATUSES.map(s => el("button", {class: "chip" + (view.status === s ? " on" : ""), onclick: () => { view.status = s; render(); }},
+      STATUSES.map(s => el("button", {class: "chip" + (view.status === s ? " on" : ""), title: STATUS_HELP[s], onclick: () => { view.status = s; render(); }},
         STATUS_LABEL[s] + " ", el("b", {}, String(n[s])))),
       el("input", {type: "text", id: "q", placeholder: "Search character or Discord name…", value: view.q, style: "flex:1;min-width:180px",
         oninput: e => { view.q = e.target.value; renderTable(); }}),
@@ -173,16 +185,22 @@ function render() {
 
   const right = el("aside", {},
     el("section", {class: "panel"},
-      el("div", {class: "phead"}, el("span", {class: "ttl"}, "To whisper"), el("span", {class: "small"}, `${unmatchedNames.length} not matched`),
+      el("div", {class: "phead"}, el("span", {class: "ttl"}, "To whisper"), el("span", {class: "small", title: "Not matched + identified (nickname doesn't show the character yet)"},
+          `${n.unmatched} not matched + ${n.identified} identified`),
         el("span", {class: "spacer"}),
-        el("button", {onclick: () => copy(unmatchedNames.join("\n"), `${unmatchedNames.length} unmatched names`)}, "Copy")),
+        el("button", {onclick: () => copy(unmatchedNames.join("\n"), `${unmatchedNames.length} names`)}, "Copy")),
       unmatchedNames.length ? el("ul", {class: "plain"}, unmatchedNames.map(x => el("li", {}, x)))
                             : el("div", {class: "empty"}, "Everyone is matched.")),
-    (D.discordUnmatched || []).length ? el("section", {class: "panel", style: "margin-top:12px"},
+    dUn.length ? el("section", {class: "panel", style: "margin-top:12px"},
       el("div", {class: "phead"}, el("span", {class: "ttl"}, "Discord, no character"),
-        el("span", {class: "small"}, `${D.discordUnmatched.length} members`)),
-      el("ul", {class: "plain"}, [...D.discordUnmatched].map(m => String(m.display ?? m)).sort((a, b) => a.localeCompare(b))
-        .map(x => el("li", {}, x)))) : null);
+        el("span", {class: "small"}, `${dUn.length} members · ${dUn.filter(m => m.new).length} new`),
+        el("span", {class: "spacer"}),
+        el("label", {class: "small", title: "Joined in the last 60 days"},
+          el("input", {type: "checkbox", checked: view.newOnly, onchange: e => { view.newOnly = e.target.checked; render(); }}), " New only")),
+      // newest first, as published
+      el("ul", {class: "plain"}, dShown.map(m => el("li", {title: m.reason || ""},
+        String(m.display ?? ""), m.new ? el("span", {class: "newb"}, "new") : null,
+        m.joined ? el("span", {class: "small"}, m.joined) : null)))) : null);
 
   const focused = document.activeElement && document.activeElement.id === "q";
   $("#app").replaceChildren(el("main", {}, left, right));
@@ -203,7 +221,7 @@ function renderTable(list = rows()) {
       el("td", {class: "hide-sm"}, cls),
       el("td", {class: "hide-sm"}, c.level ?? ""),
       el("td", {class: "hide-sm"}, c.rank ?? ""),
-      el("td", {}, el("span", {class: "st " + c.status}, STATUS_LABEL[c.status] || c.status || "")),
+      el("td", {}, el("span", {class: "st " + c.status, title: STATUS_HELP[c.status] || ""}, STATUS_LABEL[c.status] || c.status || "")),
       el("td", {}, c.discordName || ""),
       el("td", {class: "hide-sm"}, confText(c.confidence)),
       el("td", {class: "reason hide-sm"}, c.reason || ""));
@@ -215,7 +233,9 @@ function accept(data) {
   const t = D.updatedAt;
   const when = t == null ? null : typeof t === "number" ? new Date(t < 1e12 ? t * 1000 : t)
     : t.toDate ? t.toDate() : new Date(t);
-  $("#updated").textContent = (when && !isNaN(when) ? "Updated " + when.toLocaleString() : "") + (D.guild ? " · " + D.guild : "");
+  const scanned = typeof D.rosterExportedAt === "number" ? new Date(D.rosterExportedAt < 1e12 ? D.rosterExportedAt * 1000 : D.rosterExportedAt) : null;
+  $("#updated").textContent = (when && !isNaN(when) ? "Updated " + when.toLocaleString() : "")
+    + (scanned && !isNaN(scanned) ? " · guild roster scanned " + scanned.toLocaleString() : "") + (D.guild ? " · " + D.guild : "");
   render();
 }
 window.matchingPreview = accept; // for local testing with sample data from the console
