@@ -19,6 +19,7 @@ button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);bord
 button:hover{border-color:#4a5262}
 button:disabled{opacity:.5;cursor:default}
 button.primary{background:#2a3b5c;border-color:#3d5687}
+button.danger{color:var(--danger)}
 button.link{background:none;border:none;color:var(--accent);padding:0 2px;font-size:12px}
 select,input[type=number],textarea{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
 a{color:#8fb8ff}
@@ -52,6 +53,13 @@ textarea{width:100%;min-height:80px;font-family:ui-monospace,Consolas,monospace;
 .switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
 .foot{display:flex;gap:8px;align-items:center;padding:12px 14px;flex-wrap:wrap}
 .msg{max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
+.ptext{min-height:60vh;resize:vertical;line-height:1.45;font-size:13px;tab-size:2;white-space:pre-wrap;overflow-wrap:anywhere}
+.pbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 14px}
+.pnote{padding:8px 14px 0;font-size:12px;color:var(--warn)}
+.count.bad{color:var(--danger);font-weight:600}
+.hist{padding:4px 14px 12px}
+.hist div{display:flex;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #20242d;font-size:13px}
+.hist div:last-child{border-bottom:none}
 @media (max-width:640px){.field{grid-template-columns:minmax(0,1fr)}.field .meta{grid-column:1}}
 </style>
 </head>
@@ -71,7 +79,7 @@ textarea{width:100%;min-height:80px;font-family:ui-monospace,Consolas,monospace;
 // Access uses the roster's officer unlock (same Firebase sign-in); the Firestore rules enforce it.
 import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, onSnapshot, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const $ = s => document.querySelector(s);
@@ -143,8 +151,15 @@ function updatePill() {
   return online;
 }
 
+function skeleton() {
+  if ($("#chatBox")) return;
+  $("#app").replaceChildren(el("div", {id: "chatBox"}), el("div", {id: "personaBox"}));
+  buildPersona();
+}
+
 function render() {
-  if (!STATUS) { message("Waiting for the bot's status…"); return; }
+  skeleton();
+  if (!STATUS) { $("#chatBox").replaceChildren(el("div", {class: "msg"}, "Waiting for the bot's status…")); return; }
   const lim = STATUS.limits || {};
   const grok = STATUS.provider === "grok";
   const seen = Number(STATUS.seenAt) || 0, online = updatePill();
@@ -199,7 +214,7 @@ function render() {
 
   const invalid = bad.length > 0 || ids.length > 50;
   const applied = Number(STATUS.appliedAt) || 0;
-  $("#app").replaceChildren(...banners,
+  $("#chatBox").replaceChildren(...banners,
     el("section", {class: "panel"},
       el("div", {class: "phead"}, el("span", {class: "ttl"}, "Chat"),
         el("span", {class: "small"}, (grok ? "Provider: Grok" : `Provider: ${STATUS.provider || "?"} · model settings only apply with Grok`)
@@ -242,13 +257,150 @@ function onStatus(s) {
     savedAt = 0;
   }
   render();
+  updatePersona();
 }
+
+// ---------- persona editor ----------
+// botconfig/persona = {text, rev, updatedAt, by}: the bot creates it (rev 1); each save must be rev + 1
+// (the rules enforce it, so a stale page can't overwrite a newer edit). Deleting it makes the bot copy
+// its local persona file back as rev 1. botconfig/personaHistory keeps the last 3 previous texts.
+// The bot reports what it accepted in botconfig/status.persona = {rev, chars, appliedAt, rejected, by}.
+const P_MIN = 500, P_MAX = 200000;
+let PERSONA = null, PERSONA_LOADED = false, HISTORY = [], pDirty = false, pSaving = false, pSavedRev = 0, pBaseRev = 0;
+let PERSONA_REF = null;
+const pel = {};
+const fmtN = n => n.toLocaleString("en-US");
+const when = ms => ms ? new Date(Number(ms)).toLocaleString() : "";
+
+function buildPersona() {
+  pel.meta = el("span", {class: "small"});
+  pel.live = el("span", {class: "small"});
+  pel.text = el("textarea", {class: "ptext", spellcheck: "false", lang: "bg", oninput: onPersonaInput});
+  pel.count = el("span", {class: "small count"});
+  pel.chg = el("span", {class: "chg", style: "display:none"}, "unsaved changes");
+  pel.save = el("button", {class: "primary", onclick: savePersona}, "Save persona");
+  pel.discard = el("button", {onclick: () => { if (confirm("Throw away your unsaved persona changes?")) loadPersonaText(); }}, "Discard changes");
+  pel.revert = el("button", {class: "danger", title: "Delete the site's copy; the bot copies its local persona file back (as rev 1)",
+    onclick: revertPersona}, "Revert to the bot's file");
+  pel.note = el("div");
+  pel.hist = el("div", {class: "hist"});
+  $("#personaBox").replaceChildren(el("section", {class: "panel"},
+    el("div", {class: "phead"}, el("span", {class: "ttl"}, "Persona"), pel.meta, el("span", {class: "spacer"}), pel.live),
+    el("div", {class: "pnote"}, "Every save changes how Hysterix talks right away. The first reply after a save costs a few cents more (the cache rebuilds)."),
+    pel.note,
+    el("div", {style: "padding:8px 14px 0"}, pel.text),
+    el("div", {class: "pbar"}, pel.count, pel.chg, el("span", {class: "spacer"}), pel.discard, pel.save),
+    el("div", {class: "phead", style: "border-top:1px solid var(--line)"}, el("span", {class: "ttl", style: "font-size:14px"}, "Previous versions"),
+      el("span", {class: "small"}, "Restore loads one into the editor; then Save makes it the live persona."),
+      el("span", {class: "spacer"}), pel.revert),
+    pel.hist));
+  if (PERSONA_LOADED) loadPersonaText(); else updatePersona();
+}
+
+function personaNote(kind, ...kids) {
+  pel.note.replaceChildren(kids.length ? el("div", {class: "banner " + kind, style: "margin:8px 14px 0"}, ...kids) : "");
+}
+function loadPersonaText() {
+  pel.text.value = PERSONA ? PERSONA.text || "" : "";
+  pBaseRev = PERSONA ? PERSONA.rev : 0;
+  pDirty = false; personaNote(); updatePersona();
+}
+function onPersonaInput() {
+  pDirty = pel.text.value !== (PERSONA ? PERSONA.text || "" : "");
+  updatePersona();
+}
+
+function updatePersona() {
+  if (!pel.text) return;
+  const n = pel.text.value.length, ok = n >= P_MIN && n <= P_MAX;
+  pel.count.textContent = `${fmtN(n)} characters (${fmtN(P_MIN)}–${fmtN(P_MAX)})`;
+  pel.count.classList.toggle("bad", !ok);
+  pel.chg.style.display = pDirty ? "" : "none";
+  pel.save.disabled = !pDirty || !ok || pSaving || !PERSONA;
+  pel.save.textContent = pSaving ? "Saving…" : "Save persona";
+  pel.discard.disabled = !pDirty || pSaving;
+  pel.revert.disabled = pSaving || !PERSONA;
+  pel.text.disabled = !PERSONA_LOADED;
+  pel.meta.textContent = !PERSONA_LOADED ? "Loading…"
+    : PERSONA ? `rev ${PERSONA.rev} · ${fmtN((PERSONA.text || "").length)} characters · saved ${when(PERSONA.updatedAt)}${PERSONA.by ? " by " + PERSONA.by : ""}`
+    : "Not on the site right now – the bot re-creates it from its file within ~15 s";
+  const sp = STATUS && STATUS.persona;
+  pel.live.textContent = sp && sp.rev ? `Bot uses rev ${sp.rev}${sp.chars ? ` (${fmtN(sp.chars)} chars)` : ""}${sp.appliedAt ? " since " + when(sp.appliedAt) : ""}` : "";
+  if (pSavedRev && sp) {
+    if (sp.rev === pSavedRev) { personaNote("good", `Applied: the bot now uses rev ${pSavedRev}.`); pSavedRev = 0; }
+    else if (sp.rejected && sp.rejected.rev === pSavedRev) {
+      personaNote("bad", `The bot refused rev ${pSavedRev}: ${sp.rejected.why}. The previous text is still live. Fix it and save again.`);
+      pSavedRev = 0;
+    }
+  }
+  pel.hist.replaceChildren(...(HISTORY.length ? HISTORY.map(v => el("div", {},
+      el("b", {}, `rev ${v.rev}`), el("span", {class: "small"}, `${when(v.at)} · ${fmtN((v.text || "").length)} characters`),
+      el("span", {class: "spacer"}),
+      el("button", {disabled: pSaving, onclick: () => {
+        if (pDirty && !confirm("Replace your unsaved changes with this older version?")) return;
+        pel.text.value = v.text || ""; onPersonaInput();
+        personaNote("warn", `Loaded rev ${v.rev} into the editor. Press Save persona to make it live.`);
+      }}, "Restore")))
+    : [el("div", {class: "small"}, "No previous versions yet.")]));
+}
+
+function onPersona(snap) {
+  const prev = PERSONA;
+  PERSONA = snap.exists() ? snap.data() : null;
+  PERSONA_LOADED = true;
+  if (!pDirty) loadPersonaText();
+  else if (PERSONA && PERSONA.rev !== pBaseRev && !pSaving) {
+    // someone else saved while this officer was editing: their save would be refused (rev + 1 rule)
+    personaNote("bad", `Someone else saved rev ${PERSONA.rev} while you were editing. Your save would be refused. `,
+      el("button", {onclick: () => { if (confirm("Load their version and throw away your changes? (Copy your text out first if you need it.)")) loadPersonaText(); }},
+        "Load their version"));
+    updatePersona();
+  } else updatePersona();
+  if (!prev && PERSONA && pBaseRev === 0) pBaseRev = PERSONA.rev;
+}
+
+async function savePersona() {
+  if (!PERSONA) return;
+  const rev = pBaseRev + 1;
+  pSaving = true; personaNote(); updatePersona();
+  try {
+    await setDoc(PERSONA_REF, {text: pel.text.value, rev, updatedAt: Date.now(), by: "site"});
+    pDirty = false; pBaseRev = rev; pSavedRev = rev;
+    personaNote("warn", `Saved as rev ${rev}. Waiting for the bot to pick it up (up to ~15 s)…`);
+  } catch (e) {
+    // never retried: a refusal usually means someone else saved first (rev mismatch)
+    personaNote("bad", e.code === "permission-denied"
+      ? (PERSONA && PERSONA.rev !== pBaseRev
+          ? `Not saved: someone else saved rev ${PERSONA.rev} first. `
+          : "Not saved: refused (another save may have come first, or you aren't unlocked as an officer). ")
+      : "Not saved: " + (e.message || e) + " ",
+      el("button", {onclick: () => { if (confirm("Reload the live persona and throw away your changes? (Copy your text out first if you need it.)")) loadPersonaText(); }},
+        "Reload the live version"));
+  } finally { pSaving = false; updatePersona(); }
+}
+
+async function revertPersona() {
+  if (!confirm("Revert to the bot's own persona file?\n\nThis deletes the site's copy; the bot copies its local file back within ~15 s. The current text stays in Previous versions only if the bot saved it there.")) return;
+  pSaving = true; updatePersona();
+  try {
+    await deleteDoc(PERSONA_REF);
+    pDirty = false;
+    personaNote("warn", "Reverted. The bot will re-create the persona from its file shortly.");
+  } catch (e) {
+    personaNote("bad", "Could not revert: " + (e.code === "permission-denied" ? "not allowed" : e.message || e));
+  } finally { pSaving = false; updatePersona(); }
+}
+
+// ask before leaving with unsaved chat or persona changes
+window.addEventListener("beforeunload", e => { if (pDirty || dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 function start(user) {
   if (!user) { message("Bot settings are for officers. Unlock editing with the officer key on the roster page first.", "← Go to the raid roster"); return; }
   if (db) return;
   db = getFirestore(app);
   CHAT_REF = doc(db, "botconfig", "chat");
+  PERSONA_REF = doc(db, "botconfig", "persona");
+  skeleton();
   const denied = e => message(e.code === "permission-denied"
     ? "Not allowed to read the bot settings. The officer rules may not be published yet."
     : "Could not load: " + e.message, "← Raid roster");
@@ -260,11 +412,20 @@ function start(user) {
     if (STATUS) render();
   }, denied);
   onSnapshot(doc(db, "botconfig", "status"), snap => snap.exists() ? onStatus(snap.data()) : message("The bot hasn't reported its status yet."), denied);
+  onSnapshot(PERSONA_REF, onPersona, denied);
+  onSnapshot(doc(db, "botconfig", "personaHistory"), snap => {
+    HISTORY = snap.exists() && Array.isArray(snap.data().versions) ? snap.data().versions : [];
+    updatePersona();
+  }, denied);
   setInterval(() => STATUS && updatePill(), 60 * 1000); // keep online/offline current
 }
 
 // local testing of the form with sample data (no Firestore; Save stays unconnected)
-window.botPreview = (status, chat = {}) => { CHAT = {...chat}; draft = {...chat}; dirty = false; onStatus(status); };
+window.botPreview = (status, chat = {}, persona = null, history = []) => {
+  CHAT = {...chat}; draft = {...chat}; dirty = false; skeleton();
+  HISTORY = history; onPersona({exists: () => !!persona, data: () => persona});
+  onStatus(status);
+};
 
 const app = initializeApp(firebaseConfig);
 onAuthStateChanged(getAuth(app), start);

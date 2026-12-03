@@ -60,6 +60,19 @@ service cloud.firestore {
       allow read: if isOfficer();
       allow write: if false;            // only the bot, with the service account
     }
+    // The persona. The bot creates it (rev 1); officers save rev + 1, or delete it to go back to the bot's file.
+    match /botconfig/persona {
+      allow read, delete: if isOfficer();
+      allow update: if isOfficer()
+        && request.resource.data.keys().hasOnly(['text', 'rev', 'updatedAt', 'by'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 500 && request.resource.data.text.size() <= 200000
+        && request.resource.data.rev == resource.data.rev + 1;
+    }
+    match /botconfig/personaHistory {
+      allow read: if isOfficer();
+      allow write: if false;            // only the bot
+    }
 
     // Guild-character ↔ Discord name matching (matching.html). Written only by the sync tools with
     // the service account. Readable only by someone who knows the document's long random key, which
