@@ -79,7 +79,7 @@ textarea{width:100%;min-height:80px;font-family:ui-monospace,Consolas,monospace;
 // Access uses the roster's officer unlock (same Firebase sign-in); the Firestore rules enforce it.
 import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, onSnapshot, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { officerAccess } from "./officer.js";
 
 const $ = s => document.querySelector(s);
@@ -262,8 +262,8 @@ function onStatus(s) {
 
 // ---------- persona editor ----------
 // botconfig/persona = {text, rev, updatedAt, by}: the bot creates it (rev 1); each save must be rev + 1
-// (the rules enforce it, so a stale page can't overwrite a newer edit). Deleting it makes the bot copy
-// its local persona file back as rev 1. botconfig/personaHistory keeps the last 3 previous texts.
+// (the rules enforce it, so a stale page can't overwrite a newer edit). The bot mirrors every accepted
+// text to its local file, so undo = Restore from botconfig/personaHistory (the last 3 previous texts).
 // The bot reports what it accepted in botconfig/status.persona = {rev, chars, appliedAt, rejected, by}.
 const P_MIN = 500, P_MAX = 200000;
 let PERSONA = null, PERSONA_LOADED = false, HISTORY = [], pDirty = false, pSaving = false, pSavedRev = 0, pBaseRev = 0;
@@ -280,8 +280,6 @@ function buildPersona() {
   pel.chg = el("span", {class: "chg", style: "display:none"}, "unsaved changes");
   pel.save = el("button", {class: "primary", onclick: savePersona}, "Save persona");
   pel.discard = el("button", {onclick: () => { if (confirm("Throw away your unsaved persona changes?")) loadPersonaText(); }}, "Discard changes");
-  pel.revert = el("button", {class: "danger", title: "Delete the site's copy; the bot copies its local persona file back (as rev 1)",
-    onclick: revertPersona}, "Revert to the bot's file");
   pel.note = el("div");
   pel.hist = el("div", {class: "hist"});
   $("#personaBox").replaceChildren(el("section", {class: "panel"},
@@ -292,7 +290,7 @@ function buildPersona() {
     el("div", {class: "pbar"}, pel.count, pel.chg, el("span", {class: "spacer"}), pel.discard, pel.save),
     el("div", {class: "phead", style: "border-top:1px solid var(--line)"}, el("span", {class: "ttl", style: "font-size:14px"}, "Previous versions"),
       el("span", {class: "small"}, "Restore loads one into the editor; then Save makes it the live persona."),
-      el("span", {class: "spacer"}), pel.revert),
+      el("span", {class: "spacer"})),
     pel.hist));
   if (PERSONA_LOADED) loadPersonaText(); else updatePersona();
 }
@@ -319,7 +317,6 @@ function updatePersona() {
   pel.save.disabled = !pDirty || !ok || pSaving || !PERSONA;
   pel.save.textContent = pSaving ? "Saving…" : "Save persona";
   pel.discard.disabled = !pDirty || pSaving;
-  pel.revert.disabled = pSaving || !PERSONA;
   pel.text.disabled = !PERSONA_LOADED;
   pel.meta.textContent = !PERSONA_LOADED ? "Loading…"
     : PERSONA ? `rev ${PERSONA.rev} · ${fmtN((PERSONA.text || "").length)} characters · saved ${when(PERSONA.updatedAt)}${PERSONA.by ? " by " + PERSONA.by : ""}`
@@ -376,18 +373,6 @@ async function savePersona() {
       : "Not saved: " + (e.message || e) + " ",
       el("button", {onclick: () => { if (confirm("Reload the live persona and throw away your changes? (Copy your text out first if you need it.)")) loadPersonaText(); }},
         "Reload the live version"));
-  } finally { pSaving = false; updatePersona(); }
-}
-
-async function revertPersona() {
-  if (!confirm("Revert to the bot's own persona file?\n\nThis deletes the site's copy; the bot copies its local file back within ~15 s. The current text stays in Previous versions only if the bot saved it there.")) return;
-  pSaving = true; updatePersona();
-  try {
-    await deleteDoc(PERSONA_REF);
-    pDirty = false;
-    personaNote("warn", "Reverted. The bot will re-create the persona from its file shortly.");
-  } catch (e) {
-    personaNote("bad", "Could not revert: " + (e.code === "permission-denied" ? "not allowed" : e.message || e));
   } finally { pSaving = false; updatePersona(); }
 }
 
