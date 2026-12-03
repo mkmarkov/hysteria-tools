@@ -3,7 +3,15 @@
 Live roster: **https://mkmarkov.github.io/hysteria-tools/**
 
 A static page on GitHub Pages (`docs/`) that stores the roster in Firebase Firestore.
-Anyone with the link can view and edit; changes appear on everyone's screen instantly.
+Anyone with the link can view. Officers unlock editing with the officer key (top of the page); the
+browser remembers it until they press Lock. Changes appear on everyone's screen instantly.
+
+## Officer key
+The officer key is the password of one Firebase Auth account, `officers@hysteria-tools.firebaseapp.com`
+(Firebase console → Authentication → Users). `firestore.rules` accepts roster writes only from that
+account's UID, so view-only is enforced by the database. Lock signs out only that browser. To change the
+key, set a new password for that user in the console: every browser that unlocked with the old key is
+signed out within about an hour. Disabling the user stops all editing.
 
 ## Files
 - `docs/index.html` – the app (UI)

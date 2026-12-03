@@ -38,6 +38,7 @@ h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spa
 .gtoggle.on{opacity:1;text-decoration:none;background:#2a3b5c;border-color:#3d5687}
 .mode{font-size:12px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
 .mode.edit{color:var(--ok);border-color:#2f6b40}
+.mode:hover{color:var(--text)}
 /* Layout: Players is a sticky sidebar; groups are cards in a grid that wraps onto more rows as groups are added.
    --hdr is the header's real height (set from JS, the header wraps when there are many group chips). */
 main{display:grid;grid-template-columns:290px minmax(0,1fr);gap:12px;padding:12px 16px;align-items:start}
@@ -141,20 +142,21 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}#bench{position:static;height:auto}#bench .colbody{max-height:60vh}.col.grp{max-height:80vh}}
 </style>
 </head>
-<body>
+<body class="ro">
 <header>
   <h1>Hysteria Forever · Raid Roster</h1>
   <span id="status" class="status"><span class="dot"></span><span id="statustxt">Loading…</span></span>
+  <button id="modeBtn" class="mode" title="Officers: unlock editing with the officer key">🔒 View only · Officer unlock</button>
   <span class="spacer"></span>
   <a id="matchingLink" href="matching.html" class="small" style="display:none;color:#8fb8ff">Discord matching</a>
   <button id="benchToggle" class="chipbtn" title="Show / hide the Players list (only for you)">Players</button>
   <span class="grouptoggles"><span class="small">Show:</span><span id="groupToggles" class="grouptoggles"></span>
-    <button id="addGroupBtn" class="chipbtn" title="Create a new group for everyone">+ New group</button></span>
+    <button id="addGroupBtn" class="chipbtn editonly" title="Create a new group for everyone">+ New group</button></span>
 </header>
 <main id="main">
   <section class="col" id="bench" data-drop="bench">
     <div class="colhead">
-      <div class="row"><span class="ttl">Players</span><span id="benchCount" class="small"></span><span class="spacer"></span><button id="addPlayerBtn" class="primary">+ Add player</button></div>
+      <div class="row"><span class="ttl">Players</span><span id="benchCount" class="small"></span><span class="spacer"></span><button id="addPlayerBtn" class="primary editonly">+ Add player</button></div>
       <div class="filters">
         <input type="text" id="search" placeholder="Search name…">
         <select id="clsFilter"><option value="">All classes</option></select>
@@ -190,6 +192,21 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   </form>
 </dialog>
 
+<dialog id="unlockDlg">
+  <form method="dialog" id="unlockForm">
+    <div class="dlg">
+      <h2>Officer unlock</h2>
+      <p class="small" style="margin:0 0 12px">Enter the officer key to edit the roster. This browser stays unlocked until you press Lock.</p>
+      <input type="text" name="username" autocomplete="username" value="Hysteria officers" hidden>
+      <div class="field"><label for="officerKey">Officer key</label><input type="password" id="officerKey" autocomplete="current-password" required></div>
+    </div>
+    <div class="dlgfoot">
+      <button type="button" id="unlockCancel">Cancel</button>
+      <button type="submit" id="unlockOk" class="primary">Unlock</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="confirmDlg">
   <form method="dialog">
     <div class="dlg"><h2 id="confirmTitle"></h2><p id="confirmMsg" style="margin:0"></p></div>
@@ -204,6 +221,7 @@ import { firebaseConfig } from "./firebase-config.js";
 import { applyOp, OpError, CLASSES } from "./ops.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { initializeFirestore, doc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const ROLE = {
   Warrior:{Protection:"tank"}, Paladin:{Protection:"tank",Holy:"heal"}, Druid:{"Feral (Tank)":"tank",Restoration:"heal"},
@@ -273,7 +291,7 @@ function startSync() {
     $("#status").classList.add("offline");
     return;
   }
-  db = initializeFirestore(initializeApp(firebaseConfig), {ignoreUndefinedProperties: true});
+  db = initializeFirestore(firebaseApp(), {ignoreUndefinedProperties: true});
   ROSTER = doc(db, "rosters", "main");
   onSnapshot(ROSTER, {includeMetadataChanges: true}, snap => {
     if (!snap.exists()) {
@@ -287,6 +305,7 @@ function startSync() {
   }, err => { setOnline(false); toast("Live sync failed: " + err.message); });
 }
 async function seedIfEmpty() {
+  if (!canEdit()) return; // only an unlocked officer page may create the roster
   try {
     const seed = await (await fetch("seed.json", {cache:"no-store"})).json();
     await runTransaction(db, async tx => {
@@ -297,6 +316,7 @@ async function seedIfEmpty() {
 }
 // Replace the whole roster (maintenance: importing a snapshot). Old version goes to backups.
 async function importState(state) {
+  if (!canEdit()) throw new Error("Unlock editing with the officer key first");
   await runTransaction(db, async tx => {
     const cur = (await tx.get(ROSTER)).data();
     tx.set(ROSTER, {version: cur.version + 1, state, updatedAt: serverTimestamp()});
@@ -313,6 +333,7 @@ function setOnline(ok) {
   $("#statustxt").textContent = ok ? `Live · v${VERSION ?? "–"}` : "Offline – reconnecting…";
 }
 async function op(body) {
+  if (!canEdit()) { toast("View only – officers can unlock editing at the top"); return false; }
   if (!ROSTER) { toast("Not connected"); return false; }
   try {
     await runTransaction(db, async tx => {
@@ -330,7 +351,55 @@ async function op(body) {
     return false;
   }
 }
-const canEdit = () => true; // open editing: anyone with the link can change the roster
+// ---------- view-only / officer edit mode ----------
+// Everyone can view. Editing needs the officer key, which is the password of one shared Firebase Auth
+// account; the Firestore rules accept roster writes only from that account (see firestore.rules), so
+// this is enforced by the database, not just by hiding buttons. Firebase keeps the sign-in in this
+// browser's storage, so officers enter the key once per browser until they press Lock.
+const OFFICER_EMAIL = "officers@hysteria-tools.firebaseapp.com";
+let APP = null, officer = false;
+function firebaseApp() { return APP || (APP = initializeApp(firebaseConfig)); }
+const canEdit = () => officer;
+function setOfficer(on) {
+  officer = on;
+  document.body.classList.toggle("ro", !on);
+  const b = $("#modeBtn");
+  b.classList.toggle("edit", on);
+  b.textContent = on ? "✎ Editing · Lock" : "🔒 View only · Officer unlock";
+  b.title = on ? "Lock editing on this browser" : "Officers: unlock editing with the officer key";
+  if (S) requestRender();
+}
+function startAuth() {
+  if (!firebaseConfig || !firebaseConfig.projectId) return;
+  const auth = getAuth(firebaseApp());
+  onAuthStateChanged(auth, u => setOfficer(!!u));
+  $("#modeBtn").onclick = async () => {
+    if (officer) {
+      if (await askConfirm("Lock editing?", "This browser goes back to view only. You'll need the officer key to edit again.", "Lock"))
+        signOut(auth);
+      return;
+    }
+    $("#officerKey").value = "";
+    $("#unlockDlg").showModal();
+    $("#officerKey").focus();
+  };
+  $("#unlockCancel").onclick = () => $("#unlockDlg").close();
+  $("#unlockForm").onsubmit = async e => {
+    e.preventDefault();
+    const btn = $("#unlockOk"); btn.disabled = true;
+    try {
+      await signInWithEmailAndPassword(auth, OFFICER_EMAIL, $("#officerKey").value);
+      $("#unlockDlg").close();
+      toast("Editing unlocked on this browser", true);
+    } catch (err) {
+      const c = err.code || "";
+      toast(c === "auth/invalid-credential" || c === "auth/wrong-password" || c === "auth/invalid-login-credentials" ? "Wrong officer key"
+        : c === "auth/too-many-requests" ? "Too many tries – wait a few minutes"
+        : c === "auth/operation-not-allowed" || c === "auth/user-not-found" ? "Officer unlock isn't set up yet"
+        : "Could not unlock: " + (err.message || c));
+    } finally { btn.disabled = false; }
+  };
+}
 
 // ---------- lookups ----------
 const player = pid => S.players.find(p => p.id === pid);
@@ -555,7 +624,7 @@ function renderGroup(g) {
         el("button", {class:"icon editonly", title:"Rename / size", onclick: () => editGroup(g)}, "✎"),
         el("button", {class:"icon", title:"Copy roster as text (for Discord)", onclick: () => copyGroup(g)}, "⧉"),
         el("button", {class:"icon", title:"Hide this group (only for you)", onclick: () => toggleGroup(g)}, "👁"),
-        el("button", {class:"icon", title:"Delete group", onclick: async () => {
+        el("button", {class:"icon editonly", title:"Delete group", onclick: async () => {
           if (await askConfirm(`Delete ${g.name}?`,
               `This deletes the group for everyone.` + (g.slots.length ? ` Its ${g.slots.length} players go back to the Players list.` : ""),
               "Delete group")) op({op:"deleteGroup", gid:g.id});
@@ -574,7 +643,7 @@ function renderGroup(g) {
     renderBuffs(g, active));
 
   const body = el("div", {class:"colbody"});
-  if (!active.length) body.append(el("div", {class:"empty"}, "Drag players here, or use + in the Players list."));
+  if (!active.length) body.append(el("div", {class:"empty"}, canEdit() ? "Drag players here, or use + in the Players list." : "No players in the raid yet."));
   const byClsName = (a, b) => a.c.cls.localeCompare(b.c.cls) || a.p.name.localeCompare(b.p.name);
   for (const role of ROLES) {
     const rs = active.filter(x => roleOf(x.c.cls, x.s.spec) === role).sort(byClsName);
@@ -586,8 +655,8 @@ function renderGroup(g) {
   body.append(el("div", {class:"benchzone"},
     el("div", {class:"rolehead"}, `Bench / rotation (${benched.length})`),
     benched.length ? benched.sort(byClsName).map(x => renderSlot(g, x, perPlayer[x.p.id] > 1))
-                   : el("div", {class:"small benchhint"}, "Drag players here for bench / rotation")));
-  if (all.length) body.append(el("div", {style:"text-align:center;margin-top:12px"},
+                   : el("div", {class:"small benchhint"}, canEdit() ? "Drag players here for bench / rotation" : "Nobody on the bench")));
+  if (all.length) body.append(el("div", {class:"editonly", style:"text-align:center;margin-top:12px"},
     el("button", {class:"danger", onclick: async () => {
       if (await askConfirm(`Clear ${g.name}?`,
           `This removes all ${all.length} players (raid and bench) from ${g.name} and unsets its raid leader. They go back to the Players list.`,
@@ -608,16 +677,17 @@ function renderSlot(g, {s, p, c}, dup) {
       Object.keys(CLASSES).map(cls => el("optgroup", {label: cls === "Unknown" ? "? Class unknown" : cls},
         CLASSES[cls].map(sp => el("option", {value:cls + "|" + sp, selected: cls === c.cls && sp === s.spec},
           (known(cls, sp) ? "★ " : "") + (cls === "Unknown" ? "?" : cls === c.cls ? sp : `${sp} ${cls}`))))));
-  return el("div", {class:"slot" + (isLeader ? " isleader" : "") + (s.bench ? " benched" : ""), draggable:"true",
+  return el("div", {class:"slot" + (isLeader ? " isleader" : "") + (s.bench ? " benched" : ""), draggable: canEdit() ? "true" : false,
       title: `${p.name} — ${c.cls === "Unknown" ? "class unknown" : `${s.spec} ${c.cls}`}` + (p.note ? "\n" + p.note : ""),
       ondragstart: e => dragData(e, {t:"slot", sid:s.id})},
     el("span", {class:"role " + roleOf(c.cls, s.spec)}),
-    el("span", {class:"pick"}, classIcon(c.cls), specIcon(c.cls, s.spec), spec),
+    canEdit() ? el("span", {class:"pick"}, classIcon(c.cls), specIcon(c.cls, s.spec), spec)
+              : el("span", {class:"specicons"}, classIcon(c.cls), specIcon(c.cls, s.spec)),
     isLeader ? el("span", {class:"crown", title:"Raid leader"}, "♛") : null,
     el("span", {class:"name", style:`color:var(--${c.cls})`}, p.name),
     c.kind === "alt" ? el("span", {class:"badge alt"}, "alt") : null,
     dup ? el("span", {class:"badge warn", title:"This player has more than one character in this group"}, "2×") : null,
-    el("span", {class:"acts"},
+    el("span", {class:"acts editonly"},
       el("button", {class:"icon crownbtn" + (isLeader ? " on" : ""), title: isLeader ? "Unset raid leader" : "Make raid leader",
         onclick: () => op({op:"setLeader", gid:g.id, pid: isLeader ? null : p.id})}, "♛"),
       el("button", {class:"icon", title: s.bench ? "Move into the raid" : "Move to bench / rotation",
@@ -628,6 +698,7 @@ function renderSlot(g, {s, p, c}, dup) {
 function wireDrop(col) {
   const zoneOf = e => e.target.closest && e.target.closest(".benchzone");
   col.addEventListener("dragover", e => {
+    if (!canEdit()) return;
     e.preventDefault(); col.classList.add("drop");
     col.querySelectorAll(".benchzone").forEach(z => z.classList.toggle("drop", z === zoneOf(e)));
   });
@@ -635,6 +706,7 @@ function wireDrop(col) {
     if (!col.contains(e.relatedTarget)) { col.classList.remove("drop"); col.querySelectorAll(".benchzone.drop").forEach(z => z.classList.remove("drop")); }
   });
   col.addEventListener("drop", e => {
+    if (!canEdit()) return;
     e.preventDefault(); col.classList.remove("drop");
     const bench = !!zoneOf(e);
     let d; try { d = JSON.parse(e.dataTransfer.getData("text/plain")); } catch(_) { return; }
@@ -759,6 +831,7 @@ document.querySelectorAll("[data-kind]").forEach(b => b.onclick = () => {
 });
 
 // ---------- boot ----------
+startAuth();
 startSync();
 </script>
 </body>
