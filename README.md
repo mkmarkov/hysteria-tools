@@ -6,12 +6,20 @@ A static page on GitHub Pages (`docs/`) that stores the roster in Firebase Fires
 Anyone with the link can view. Officers unlock editing with the officer key (top of the page); the
 browser remembers it until they press Lock. Changes appear on everyone's screen instantly.
 
-## Officer key
-The officer key is the password of one Firebase Auth account, `officers@hysteria-tools.firebaseapp.com`
-(Firebase console → Authentication → Users). `firestore.rules` accepts roster writes only from that
-account's UID, so view-only is enforced by the database. Lock signs out only that browser. To change the
-key, set a new password for that user in the console: every browser that unlocked with the old key is
-signed out within about an hour. Disabling the user stops all editing.
+## Officer keys
+Each officer has a personal key. Keys exist only as document ids in Firestore `officerKeys/{key}`, which
+the website can never read. Unlocking signs the browser in anonymously and presents the key
+(`docs/officer.js`); `firestore.rules` then accepts that browser's edits for as long as the key exists.
+Lock signs out only that browser; revoking a key locks out every browser that used it.
+
+Manage keys with a Firebase service-account JSON (Project settings → Service accounts):
+```
+python tools/officer_keys.py --sa <service-account.json> list
+python tools/officer_keys.py --sa <service-account.json> add "Name"
+python tools/officer_keys.py --sa <service-account.json> revoke "Name"
+```
+New keys are appended to `officer-keys.txt` (git-ignored) for handing out.
+Needs Firebase Authentication with the **Anonymous** sign-in provider enabled.
 
 ## Files
 - `docs/index.html` – the app (UI)

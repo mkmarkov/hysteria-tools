@@ -80,7 +80,7 @@ textarea{width:100%;min-height:80px;font-family:ui-monospace,Consolas,monospace;
 import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, doc, onSnapshot, setDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { officerAccess } from "./officer.js";
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -394,10 +394,9 @@ async function revertPersona() {
 // ask before leaving with unsaved chat or persona changes
 window.addEventListener("beforeunload", e => { if (pDirty || dirty) { e.preventDefault(); e.returnValue = ""; } });
 
-function start(user) {
-  if (!user) { message("Bot settings are for officers. Unlock editing with the officer key on the roster page first.", "← Go to the raid roster"); return; }
-  if (db) return;
-  db = getFirestore(app);
+function start(ok) {
+  if (!ok) { message("Bot settings are for officers. Unlock editing with your officer key on the roster page first.", "← Go to the raid roster"); return; }
+  if (CHAT_REF) return;
   CHAT_REF = doc(db, "botconfig", "chat");
   PERSONA_REF = doc(db, "botconfig", "persona");
   skeleton();
@@ -428,7 +427,8 @@ window.botPreview = (status, chat = {}, persona = null, history = []) => {
 };
 
 const app = initializeApp(firebaseConfig);
-onAuthStateChanged(getAuth(app), start);
+db = getFirestore(app);
+officerAccess(app, db).watch(start);
 </script>
 </body>
 </html>

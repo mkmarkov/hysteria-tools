@@ -3,10 +3,29 @@ rules_version = '2';
 // can edit. Paste into Firebase console → Firestore Database → Rules → Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
-    // The shared officer account: Firebase console → Authentication → Users → User UID.
-    // Pinned by UID, because with Email/Password enabled anyone could create some other account.
+    // Officer keys: each officer has a key, stored only as the id of officerKeys/{key} (never readable
+    // from the site; managed with tools/officer_keys.py). A browser signs in anonymously and presents a key
+    // by writing officerSessions/{its uid}; from then on it is an editor for as long as that key exists.
+    // Revoking a key (deleting its document) locks out every browser that used it.
     function isOfficer() {
-      return request.auth != null && request.auth.uid in ['PASTE-OFFICER-UID-HERE'];
+      return request.auth != null
+        && exists(/databases/$(database)/documents/officerSessions/$(request.auth.uid))
+        && exists(/databases/$(database)/documents/officerKeys/$(get(/databases/$(database)/documents/officerSessions/$(request.auth.uid)).data.key));
+    }
+    match /officerKeys/{key} {
+      allow read, write: if false;
+    }
+    match /officerSessions/{uid} {
+      // a browser may read its own session only while its key is still valid: that is how a page checks it is unlocked
+      allow get: if request.auth != null && request.auth.uid == uid
+        && exists(/databases/$(database)/documents/officerKeys/$(resource.data.key));
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['key', 'at'])
+        && request.resource.data.key is string && request.resource.data.key.size() >= 20
+        && request.resource.data.key.size() <= 64
+        && exists(/databases/$(database)/documents/officerKeys/$(request.resource.data.key));
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow list: if false;
     }
 
     match /rosters/main {

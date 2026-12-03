@@ -197,8 +197,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <form method="dialog" id="unlockForm">
     <div class="dlg">
       <h2>Officer unlock</h2>
-      <p class="small" style="margin:0 0 12px">Enter the officer key to edit the roster. This browser stays unlocked until you press Lock.</p>
-      <input type="text" name="username" autocomplete="username" value="Hysteria officers" hidden>
+      <p class="small" style="margin:0 0 12px">Enter your personal officer key to edit the roster. This browser stays unlocked until you press Lock.</p>
+      <input type="text" name="username" autocomplete="username" value="Hysteria officer" hidden>
       <div class="field"><label for="officerKey">Officer key</label><input type="password" id="officerKey" autocomplete="current-password" required></div>
     </div>
     <div class="dlgfoot">
@@ -222,7 +222,7 @@ import { firebaseConfig } from "./firebase-config.js";
 import { applyOp, OpError, CLASSES } from "./ops.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { initializeFirestore, doc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { officerAccess } from "./officer.js";
 
 const ROLE = {
   Warrior:{Protection:"tank"}, Paladin:{Protection:"tank",Holy:"heal"}, Druid:{"Feral (Tank)":"tank",Restoration:"heal"},
@@ -353,11 +353,9 @@ async function op(body) {
   }
 }
 // ---------- view-only / officer edit mode ----------
-// Everyone can view. Editing needs the officer key, which is the password of one shared Firebase Auth
-// account; the Firestore rules accept roster writes only from that account (see firestore.rules), so
-// this is enforced by the database, not just by hiding buttons. Firebase keeps the sign-in in this
-// browser's storage, so officers enter the key once per browser until they press Lock.
-const OFFICER_EMAIL = "officers@hysteria-tools.firebaseapp.com";
+// Everyone can view. Editing needs a personal officer key (see officer.js and tools/officer_keys.py); the
+// Firestore rules accept roster writes only from an unlocked browser, so this is enforced by the database,
+// not just by hiding buttons. The browser stays unlocked until the officer presses Lock (or the key is revoked).
 let APP = null, officer = false;
 function firebaseApp() { return APP || (APP = initializeApp(firebaseConfig)); }
 const canEdit = () => officer;
@@ -371,13 +369,14 @@ function setOfficer(on) {
   if (S) requestRender();
 }
 function startAuth() {
-  if (!firebaseConfig || !firebaseConfig.projectId) return;
-  const auth = getAuth(firebaseApp());
-  onAuthStateChanged(auth, u => setOfficer(!!u));
+  if (!db) return;
+  const access = officerAccess(firebaseApp(), db);
+  access.watch(setOfficer);
   $("#modeBtn").onclick = async () => {
     if (officer) {
-      if (await askConfirm("Lock editing?", "This browser goes back to view only. You'll need the officer key to edit again.", "Lock"))
-        signOut(auth);
+      if (await askConfirm("Lock editing?", "This browser goes back to view only. You'll need your officer key to edit again.", "Lock")) {
+        await access.lock(); setOfficer(false);
+      }
       return;
     }
     $("#officerKey").value = "";
@@ -389,15 +388,12 @@ function startAuth() {
     e.preventDefault();
     const btn = $("#unlockOk"); btn.disabled = true;
     try {
-      await signInWithEmailAndPassword(auth, OFFICER_EMAIL, $("#officerKey").value);
+      await access.unlock($("#officerKey").value);
       $("#unlockDlg").close();
+      setOfficer(true);
       toast("Editing unlocked on this browser", true);
     } catch (err) {
-      const c = err.code || "";
-      toast(c === "auth/invalid-credential" || c === "auth/wrong-password" || c === "auth/invalid-login-credentials" ? "Wrong officer key"
-        : c === "auth/too-many-requests" ? "Too many tries – wait a few minutes"
-        : c === "auth/operation-not-allowed" || c === "auth/user-not-found" ? "Officer unlock isn't set up yet"
-        : "Could not unlock: " + (err.message || c));
+      toast(err.code === "wrong-key" || err.code === "not-set-up" ? err.message : "Could not unlock: " + (err.message || err.code));
     } finally { btn.disabled = false; }
   };
 }
@@ -832,8 +828,8 @@ document.querySelectorAll("[data-kind]").forEach(b => b.onclick = () => {
 });
 
 // ---------- boot ----------
-startAuth();
 startSync();
+startAuth();
 </script>
 </body>
 </html>
