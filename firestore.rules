@@ -30,6 +30,37 @@ service cloud.firestore {
       }
     }
 
+    // Discord bot chat settings (bot.html; hysteria-bot README → "Settings panel"). Officers only.
+    function botInt(d, f, lo, hi) {
+      return !(f in d) || (d[f] is int && d[f] >= lo && d[f] <= hi);
+    }
+    match /botconfig/chat {
+      allow read, delete: if isOfficer();
+      allow create, update: if isOfficer()
+        && request.resource.data.keys().hasOnly(['enabled', 'model', 'reasoning_effort', 'temperature',
+             'history', 'recent_replies', 'flopped_replies', 'cooldown_seconds', 'max_per_10min',
+             'channel_ids', 'updatedAt'])
+        && (!('enabled' in request.resource.data) || request.resource.data.enabled is bool)
+        && (!('model' in request.resource.data)
+            || (request.resource.data.model is string && request.resource.data.model.size() <= 64))
+        && (!('reasoning_effort' in request.resource.data)
+            || request.resource.data.reasoning_effort in ['', 'low', 'medium', 'high'])
+        && (!('temperature' in request.resource.data) || request.resource.data.temperature == null
+            || (request.resource.data.temperature is number
+                && request.resource.data.temperature >= 0 && request.resource.data.temperature <= 2))
+        && botInt(request.resource.data, 'history', 0, 100)
+        && botInt(request.resource.data, 'recent_replies', 0, 30)
+        && botInt(request.resource.data, 'flopped_replies', 0, 30)
+        && botInt(request.resource.data, 'cooldown_seconds', 0, 3600)
+        && botInt(request.resource.data, 'max_per_10min', 1, 1000)
+        && (!('channel_ids' in request.resource.data)
+            || (request.resource.data.channel_ids is list && request.resource.data.channel_ids.size() <= 50));
+    }
+    match /botconfig/status {
+      allow read: if isOfficer();
+      allow write: if false;            // only the bot, with the service account
+    }
+
     // Guild-character ↔ Discord name matching (matching.html). Written only by the sync tools with
     // the service account. Readable only by someone who knows the document's long random key, which
     // is in the secret page link and nowhere in this repo; listing the collection is not allowed.

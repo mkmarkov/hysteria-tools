@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hysteria · Bot settings</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2b303b; --text:#e6e6e6; --muted:#8b93a3;
+  --gold:#e8c46a; --danger:#e5605b; --ok:#5fbf77; --warn:#ffb35c; --accent:#6aa6ff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button:hover{border-color:#4a5262}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:#2a3b5c;border-color:#3d5687}
+button.link{background:none;border:none;color:var(--accent);padding:0 2px;font-size:12px}
+select,input[type=number],textarea{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+a{color:#8fb8ff}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
+h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
+.spacer{flex:1}
+.small{font-size:12px;color:var(--muted)}
+main{max-width:760px;margin:0 auto;padding:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:12px}
+.phead{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ttl{font-family:Cinzel,serif;font-weight:700;font-size:16px}
+.pill{font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--line)}
+.pill.on{color:var(--ok);border-color:#2f6b40}
+.pill.off{color:var(--danger);border-color:#6b2f2f}
+.banner{padding:10px 14px;border-radius:8px;margin-bottom:12px;border:1px solid}
+.banner.warn{background:#2b2316;border-color:#6b4a23;color:#ffd9a8}
+.banner.bad{background:#2b1e1e;border-color:#6b2f2f;color:#ffd0cc}
+.banner.good{background:#1e2b22;border-color:#2f6b40;color:#d4f5dc}
+.field{display:grid;grid-template-columns:190px minmax(0,1fr);gap:4px 14px;padding:10px 14px;border-bottom:1px solid #20242d;align-items:start}
+.field:last-child{border-bottom:none}
+.field .lbl{font-weight:600;padding-top:5px}
+.field .help{font-size:12px;color:var(--muted);font-weight:400}
+.field .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
+.field .meta{grid-column:2;font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ovr{font-size:11px;padding:0 6px;border-radius:4px;border:1px solid #5b4b23;color:var(--gold)}
+.chg{font-size:11px;padding:0 6px;border-radius:4px;border:1px solid #3d5687;color:#8fb8ff}
+.rej{color:var(--danger)}
+input[type=range]{width:200px;accent-color:var(--accent)}
+input[type=number]{width:110px}
+textarea{width:100%;min-height:80px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.foot{display:flex;gap:8px;align-items:center;padding:12px 14px;flex-wrap:wrap}
+.msg{max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
+@media (max-width:640px){.field{grid-template-columns:minmax(0,1fr)}.field .meta{grid-column:1}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Hysteria · Bot settings</h1>
+  <span id="botState" class="pill">…</span>
+  <span class="spacer"></span>
+  <a href="./" class="small">← Raid roster</a>
+</header>
+<main id="app"><div class="msg">Loading…</div></main>
+
+<script type="module">
+// Officer-only panel for the Discord bot's chat settings (hysteria-bot README → "Settings panel").
+// The page writes overrides to Firestore botconfig/chat (only the fields that differ from the bot's
+// config.toml defaults); the bot reads them every ~15 s and reports what it applied in botconfig/status.
+// Access uses the roster's officer unlock (same Firebase sign-in); the Firestore rules enforce it.
+import { firebaseConfig } from "./firebase-config.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, doc, onSnapshot, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "value") n.value = v;
+    else if (k === "checked" || k === "disabled") n[k] = !!v;
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+};
+const message = (text, link) => $("#app").replaceChildren(el("div", {class: "msg"}, text,
+  link ? el("div", {style: "margin-top:12px"}, el("a", {href: "./"}, link)) : null));
+
+const INTS = [
+  ["history", "Message history", "How many earlier channel messages the bot reads before replying"],
+  ["recent_replies", "Recent replies", "Its own recent replies it remembers, to avoid repeating itself"],
+  ["flopped_replies", "Flopped replies", "Recent replies that got no reaction, to learn what didn't land"],
+  ["cooldown_seconds", "Cooldown (seconds)", "Minimum time between replies in a channel"],
+  ["max_per_10min", "Max replies per 10 min", "Cost ceiling; can only be lowered from the bot's config"],
+];
+const GROK_ONLY = ["model", "reasoning_effort", "temperature"];
+const OFFLINE_MS = 10 * 60 * 1000;
+const SNOWFLAKE = /^\d{17,20}$/;
+
+let STATUS = null, CHAT = {}, draft = {}, dirty = false, savedAt = 0, saving = false, saveNote = null;
+let db = null, CHAT_REF = null;
+
+// value shown/used for a field: the draft override, else the bot's default
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const def = f => {
+  const v = STATUS && STATUS.defaults ? STATUS.defaults[f] : undefined;
+  return f === "enabled" && v == null ? true : v; // chat replies are on unless paused here
+};
+const cur = f => has(draft, f) ? draft[f] : def(f);
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const fmt = v => v == null || v === "" ? "model default" : Array.isArray(v) ? (v.length ? v.join(", ") : "none") : String(v);
+function setField(f, v) { draft[f] = v; dirty = true; render(); }
+function resetField(f) { delete draft[f]; dirty = true; render(); }
+
+function fieldRow(f, label, help, control) {
+  const rej = STATUS && STATUS.rejected && STATUS.rejected[f];
+  const savedOvr = has(CHAT, f), draftOvr = has(draft, f);
+  const changed = !same(CHAT[f], draft[f]) || savedOvr !== draftOvr;
+  return el("div", {class: "field"},
+    el("div", {class: "lbl"}, label, el("div", {class: "help"}, help)),
+    el("div", {class: "ctl"}, control),
+    el("div", {class: "meta"},
+      el("span", {}, "Default: " + fmt(def(f))),
+      STATUS && STATUS.values && has(STATUS.values, f) ? el("span", {}, "· Bot uses: " + fmt(STATUS.values[f])) : null,
+      draftOvr ? el("span", {class: "ovr", title: "Overrides the bot's config.toml"}, "overridden") : null,
+      changed ? el("span", {class: "chg"}, "unsaved") : null,
+      draftOvr ? el("button", {class: "link", onclick: () => resetField(f)}, "reset to default") : null,
+      rej ? el("span", {class: "rej"}, "Rejected by the bot: " + rej) : null));
+}
+
+// online if the bot refreshed seenAt (every 5 min) within the last 10 minutes
+function updatePill() {
+  const seen = Number(STATUS && STATUS.seenAt) || 0, online = Date.now() - seen < OFFLINE_MS;
+  const st = $("#botState");
+  st.className = "pill " + (online ? "on" : "off");
+  st.textContent = online ? "Bot online" : "Bot offline";
+  st.title = seen ? "Last seen " + new Date(seen).toLocaleString() : "Never seen";
+  return online;
+}
+
+function render() {
+  if (!STATUS) { message("Waiting for the bot's status…"); return; }
+  const lim = STATUS.limits || {};
+  const grok = STATUS.provider === "grok";
+  const seen = Number(STATUS.seenAt) || 0, online = updatePill();
+
+  const banners = [];
+  if (STATUS.chatOn === false) banners.push(el("div", {class: "banner warn"},
+    "Chat is switched off on the bot itself (no persona or API key configured), so these settings have no effect until that's fixed."));
+  if (!online) banners.push(el("div", {class: "banner bad"},
+    "The bot hasn't checked in for over 10 minutes" + (seen ? ` (last seen ${new Date(seen).toLocaleString()})` : "") + ". Saved changes apply when it's back."));
+  if (saveNote) banners.push(saveNote);
+
+  const rows = [];
+  rows.push(fieldRow("enabled", "Chat replies", "Off pauses the bot's chat replies",
+    el("label", {class: "switch"}, el("input", {type: "checkbox", checked: cur("enabled") !== false,
+      onchange: e => setField("enabled", e.target.checked)}), cur("enabled") !== false ? "On" : "Paused")));
+  if (grok) {
+    const models = [...new Set([...(lim.models || []), cur("model")].filter(Boolean))];
+    rows.push(fieldRow("model", "Model", "Which Grok model writes the replies",
+      el("select", {onchange: e => setField("model", e.target.value)},
+        models.map(m => el("option", {value: m, selected: m === cur("model")}, m)))));
+    const efforts = lim.reasoning_efforts || ["", "low", "medium", "high"];
+    rows.push(fieldRow("reasoning_effort", "Reasoning effort", "How long the model thinks before replying",
+      el("select", {onchange: e => setField("reasoning_effort", e.target.value)},
+        efforts.map(x => el("option", {value: x, selected: x === (cur("reasoning_effort") ?? "")}, x || "model default")))));
+    const t = cur("temperature"), useDef = t == null;
+    const out = el("span", {}, useDef ? "" : Number(t).toFixed(2));
+    rows.push(fieldRow("temperature", "Temperature", "Higher = more random and playful, lower = more focused",
+      [el("label", {class: "switch"}, el("input", {type: "checkbox", checked: useDef,
+          onchange: e => setField("temperature", e.target.checked ? null : (typeof def("temperature") === "number" ? def("temperature") : 1))}),
+        "Model default"),
+       el("input", {type: "range", min: 0, max: 2, step: 0.05, value: useDef ? 1 : t, disabled: useDef,
+         oninput: e => out.textContent = Number(e.target.value).toFixed(2),
+         onchange: e => setField("temperature", Math.round(Number(e.target.value) * 100) / 100)}), out]));
+  }
+  for (const [f, label, help] of INTS) {
+    const [lo, hi] = lim[f] || [0, 1000];
+    rows.push(fieldRow(f, label, `${help} (${lo}–${hi})`,
+      el("input", {type: "number", min: lo, max: hi, step: 1, value: cur(f) ?? "",
+        onchange: e => {
+          const v = Math.trunc(Number(e.target.value));
+          if (!Number.isFinite(v) || e.target.value === "") return render();
+          setField(f, Math.min(hi, Math.max(lo, v)));
+        }})));
+  }
+  const ids = cur("channel_ids") || [];
+  const bad = ids.filter(x => !SNOWFLAKE.test(x));
+  rows.push(fieldRow("channel_ids", "Chat channels", "Discord channel IDs where the bot chats, one per line (up to 50). Right-click a channel → Copy Channel ID.",
+    [el("textarea", {spellcheck: "false", value: ids.join("\n"),
+       onchange: e => setField("channel_ids", [...new Set(e.target.value.split(/[\s,]+/).map(s => s.trim()).filter(Boolean))])}),
+     bad.length ? el("div", {class: "rej small"}, "Not channel IDs (17–20 digits): " + bad.join(", ")) : null,
+     ids.length > 50 ? el("div", {class: "rej small"}, `Too many channels (${ids.length}/50)`) : null]));
+
+  const invalid = bad.length > 0 || ids.length > 50;
+  const applied = Number(STATUS.appliedAt) || 0;
+  $("#app").replaceChildren(...banners,
+    el("section", {class: "panel"},
+      el("div", {class: "phead"}, el("span", {class: "ttl"}, "Chat"),
+        el("span", {class: "small"}, (grok ? "Provider: Grok" : `Provider: ${STATUS.provider || "?"} · model settings only apply with Grok`)
+          + (applied ? ` · last applied ${new Date(applied).toLocaleString()}` : ""))),
+      rows,
+      el("div", {class: "foot"},
+        el("button", {class: "primary", disabled: !dirty || saving || invalid, onclick: save}, saving ? "Saving…" : "Save"),
+        el("button", {disabled: !dirty || saving, onclick: () => { draft = {...CHAT}; dirty = false; saveNote = null; render(); }}, "Discard changes"),
+        el("span", {class: "spacer"}),
+        el("button", {disabled: saving || !Object.keys(draft).length, title: "Remove every override; the bot goes back to config.toml",
+          onclick: () => { if (confirm("Reset every setting to the bot's defaults? Press Save afterwards.")) { draft = {}; dirty = true; render(); } }},
+          "Reset all to defaults"))));
+}
+
+async function save() {
+  // only fields that differ from config.toml; the whole document is replaced (no merge)
+  const out = {};
+  for (const [k, v] of Object.entries(draft)) if (!same(v, def(k))) out[k] = v;
+  if (out.channel_ids) out.channel_ids = out.channel_ids.map(String);
+  saving = true; saveNote = null; render();
+  try {
+    savedAt = Date.now();
+    await setDoc(CHAT_REF, {...out, updatedAt: serverTimestamp()});
+    draft = out; dirty = false;
+    saveNote = el("div", {class: "banner warn"}, "Saved. Waiting for the bot to apply it (up to ~15 s)…");
+  } catch (e) {
+    saveNote = el("div", {class: "banner bad"}, e.code === "permission-denied"
+      ? "Not allowed to save. Unlock as an officer on the roster page (and make sure the officer rules are published)."
+      : "Could not save: " + (e.message || e));
+  } finally { saving = false; render(); }
+}
+
+function onStatus(s) {
+  STATUS = s;
+  if (savedAt && Number(s.appliedAt) >= savedAt) {
+    const rej = Object.entries(s.rejected || {});
+    saveNote = rej.length
+      ? el("div", {class: "banner bad"}, "Applied, except: ", rej.map(([f, why]) => `${f} (${why})`).join("; "))
+      : el("div", {class: "banner good"}, "Applied by the bot.");
+    savedAt = 0;
+  }
+  render();
+}
+
+function start(user) {
+  if (!user) { message("Bot settings are for officers. Unlock editing with the officer key on the roster page first.", "← Go to the raid roster"); return; }
+  if (db) return;
+  db = getFirestore(app);
+  CHAT_REF = doc(db, "botconfig", "chat");
+  const denied = e => message(e.code === "permission-denied"
+    ? "Not allowed to read the bot settings. The officer rules may not be published yet."
+    : "Could not load: " + e.message, "← Raid roster");
+  onSnapshot(CHAT_REF, snap => {
+    const d = snap.exists() ? {...snap.data()} : {};
+    delete d.updatedAt;
+    CHAT = d;
+    if (!dirty) draft = {...d}; // don't overwrite an officer's unsaved edits
+    if (STATUS) render();
+  }, denied);
+  onSnapshot(doc(db, "botconfig", "status"), snap => snap.exists() ? onStatus(snap.data()) : message("The bot hasn't reported its status yet."), denied);
+  setInterval(() => STATUS && updatePill(), 60 * 1000); // keep online/offline current
+}
+
+// local testing of the form with sample data (no Firestore; Save stays unconnected)
+window.botPreview = (status, chat = {}) => { CHAT = {...chat}; draft = {...chat}; dirty = false; onStatus(status); };
+
+const app = initializeApp(firebaseConfig);
+onAuthStateChanged(getAuth(app), start);
+</script>
+</body>
+</html>
