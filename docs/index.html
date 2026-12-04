@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hysteria Raid Roster</title>
+<link rel="icon" type="image/png" href="hysteria-logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
 <!-- Wowhead tooltips: hovering a buff icon (a link to Wowhead) shows the in-game spell tooltip -->
@@ -28,6 +29,7 @@ button.icon{padding:2px 6px;line-height:1;background:transparent;border-color:tr
 button.icon:hover{color:var(--text);border-color:var(--line)}
 select,input[type=text],input[type=password],input[type=number]{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
+.logo{height:56px;width:56px;border-radius:8px;flex:none;display:block}
 h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
 .spacer{flex:1}
 .status{color:var(--muted);font-size:12px}
@@ -105,6 +107,8 @@ body.nobench #bench{display:none}
 .slot:hover{background:var(--panel2);border-color:var(--line)}
 .slot.isleader{background:#2a2414;border-color:#5b4b23}
 .slot .name{flex:1 1 auto;min-width:0}
+.slot:has(.nameedit) .acts{display:none!important}
+.nameedit{width:100%;min-width:0;padding:1px 4px;font-weight:600}
 .ch .name{flex:0 1 auto;min-width:0}
 .slot .crown{color:var(--gold);flex:none;font-size:12px}
 .slot .crownbtn{color:#555b66}
@@ -139,11 +143,17 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .dlgfoot{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2b1e1e;border:1px solid #6b2f2f;color:#ffd0cc;padding:8px 14px;border-radius:8px;display:none;z-index:50;max-width:90vw}
 #toast.info{background:#1e2b22;border-color:#2f6b40;color:#d4f5dc}
-@media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}#bench{position:static;height:auto}#bench .colbody{max-height:60vh}.col.grp{max-height:80vh}}
+@media (min-width:2800px){
+  main{grid-template-columns:380px minmax(0,1fr)}
+  body.nobench main{grid-template-columns:minmax(0,1fr)}
+  #groups{grid-template-columns:repeat(auto-fit,minmax(300px,640px));justify-content:start}
+}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}#bench{position:static;height:auto}#bench .colbody{max-height:60vh}.col.grp{max-height:80vh}.logo{width:36px;height:36px}h1{font-size:16px}}
 </style>
 </head>
 <body class="ro">
 <header>
+  <img class="logo" src="hysteria-logo.png" alt="Hysteria">
   <h1>Hysteria Forever · Raid Roster</h1>
   <span id="status" class="status"><span class="dot"></span><span id="statustxt">Loading…</span></span>
   <button id="modeBtn" class="mode" title="Officers: unlock editing with the officer key">🔒 View only · Officer unlock</button>
@@ -410,7 +420,7 @@ function placement() {
 // ---------- render ----------
 function requestRender() {
   const a = document.activeElement;
-  if (a && a.tagName === "SELECT" && a.closest("main")) { pendingRender = true; return; }
+  if (a && (a.tagName === "SELECT" || a.classList.contains("nameedit")) && a.closest("main")) { pendingRender = true; return; }
   if (document.querySelector("dialog[open]")) { pendingRender = true; return; }
   pendingRender = false; render();
 }
@@ -445,7 +455,7 @@ function renderBench() {
       if (filt.kind !== "all" && c.kind !== filt.kind) continue;
       if (q && !p.name.toLowerCase().includes(q)) continue;
       const where = pl.get(p.id + "|" + c.id);
-      if (where && filt.hidePlaced) continue;
+      if (where && filt.hidePlaced && !q) continue;
       rows.push({p, c, where});
     }
     if (!rows.length) continue;
@@ -464,7 +474,7 @@ function renderBench() {
         c.kind === "alt" ? el("span", {class:"badge alt"}, "alt") : null,
         el("span", {class:"specicons"}, c.specs.map(s => specIcon(c.cls, s))),
         el("span", {class:"specs"}, c.specs.map(s => SHORT[s] || s).join(" / ")),
-        where ? el("span", {class:"badge where", title:"In " + where.g.name}, where.g.name) : null,
+        where ? el("span", {class:"badge where", title:"In " + where.g.name + (q && where.s.bench ? " (bench)" : ""), style: q ? "max-width:140px" : ""}, where.g.name + (q && where.s.bench ? " (bench)" : "")) : null,
         el("span", {class:"acts editonly"},
           !where ? addPicker(p, c) : null,
           el("button", {class:"icon", title:"Edit player", onclick: () => openPlayer(p)}, "✎")));
@@ -681,7 +691,8 @@ function renderSlot(g, {s, p, c}, dup) {
     canEdit() ? el("span", {class:"pick"}, classIcon(c.cls), specIcon(c.cls, s.spec), spec)
               : el("span", {class:"specicons"}, classIcon(c.cls), specIcon(c.cls, s.spec)),
     isLeader ? el("span", {class:"crown", title:"Raid leader"}, "♛") : null,
-    el("span", {class:"name", style:`color:var(--${c.cls})`}, p.name),
+    el("span", {class:"name", style:`color:var(--${c.cls})`, title: canEdit() ? `${p.name}${p.note ? "\n" + p.note : ""}\n(double-click to rename)` : false,
+      ondblclick: e => { if (canEdit()) renameInline(e.currentTarget, p); }}, p.name),
     c.kind === "alt" ? el("span", {class:"badge alt"}, "alt") : null,
     dup ? el("span", {class:"badge warn", title:"This player has more than one character in this group"}, "2×") : null,
     el("span", {class:"acts editonly"},
@@ -690,6 +701,36 @@ function renderSlot(g, {s, p, c}, dup) {
       el("button", {class:"icon", title: s.bench ? "Move into the raid" : "Move to bench / rotation",
         onclick: () => op({op:"move", sid:s.id, gid:g.id, bench: !s.bench})}, s.bench ? "⇡" : "⇣"),
       el("button", {class:"icon", title:"Remove from group", onclick: () => op({op:"unassign", sid:s.id})}, "✕")));
+}
+
+// Inline rename (double-click a name in a group). Saved with the same updatePlayer op as the player dialog.
+function renameInline(nameEl, p) {
+  if (!canEdit() || nameEl.querySelector("input")) return;
+  const slot = nameEl.closest(".slot");
+  const input = el("input", {type:"text", class:"nameedit", maxlength:"40", value:p.name});
+  let done = false;
+  const finish = async save => {
+    if (done) return; done = true;
+    slot.draggable = true;
+    const name = input.value.trim();
+    let shownName = p.name;
+    if (save && name && name !== p.name) {
+      const cur = player(p.id);
+      if (cur && await op({op:"updatePlayer", pid:cur.id, name, note:cur.note || "", chars: cur.chars.map(c => ({...c, specs:[...c.specs]}))})) shownName = name;
+    }
+    input.replaceWith(shownName);
+    if (pendingRender) requestRender();
+  };
+  input.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.key === "Enter") finish(true);
+    else if (e.key === "Escape") finish(false);
+  });
+  input.addEventListener("blur", () => finish(false));
+  for (const t of ["click", "dblclick", "mousedown"]) input.addEventListener(t, e => e.stopPropagation());
+  slot.draggable = false;
+  nameEl.replaceChildren(input);
+  input.focus(); input.select();
 }
 
 function wireDrop(col) {
