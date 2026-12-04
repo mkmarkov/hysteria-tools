@@ -2,7 +2,9 @@
 
 From: the Hysteria officer building this ("we"). To: the owner of the `hysteria-tools` repo, the `hysteria-tools` Firebase project, the Discord bot ("hysteria-bot") and the roster sync tools.
 
-Nothing here is built for production yet. The one thing we did test live is Raid-Helper event create/delete (section 6). This document says what we want to build, what it changes in your systems, and what we need you to check. You know your setup; we do not. Where we guess, we say so.
+Nothing here is built for production yet. This document says what we want to build, what it changes in your systems, and what we need you to check. You know your setup; we do not. Where we guess, we say so.
+
+This version is rebased on your new Raid schedule page (`docs/schedule.html`, the `requests` / `raidEvents` rules and the `setSchedule` op). It covers the same ground as the events page we had planned, so we dropped ours. Section 4f says what we reuse, what we no longer build, and the one small thing we would ask you to add.
 
 ---
 
@@ -10,15 +12,15 @@ Nothing here is built for production yet. The one thing we did test live is Raid
 
 We want one in-game addon, "Hysteria Guild", that every raider installs from CurseForge. It does five things:
 
-1. Shows the Raid-Helper events and sign-ups inside the game, by role, class and spec.
+1. Shows the Raid-Helper events and sign-ups inside the game, by role, class and spec, each tagged with its raid group from your roster.
 2. Shares each member's equipped gear (and enchants) with the guild, so a public "Armory" web page can show who is missing enchants.
 3. Runs a loot council under master looter, per raid group, with voting by officers even when they are not in the raid. Award history goes to the Armory page.
-4. Lets officers create and delete Raid-Helper events from a new "Events" web page. A helper program on one officer's PC does the Raid-Helper call.
+4. Shows each group's next raid dates from your Raid schedule page inside the game. Events are still created on your page, by your bot. We build no events page and make no Raid-Helper writes.
 5. Never posts in chat. It only sends invisible addon messages.
 
-We add two static pages to your site, a few Firestore collections and the matching rules. We need no Cloud Functions, no service account and no change to your bot.
+We add one static page (Armory) to your site, three Firestore collections and the matching rules. We need no Cloud Functions, no service account and no change to your bot (one optional small addition is in section 4f).
 
-The three things we need from you are in section 10: (1) review of the Firestore rules in section 4c, (2) your answer on how rules get deployed, and (3) your help to reuse your character-to-Discord matching data instead of building our own.
+What we need from you is in section 10. The most important: (1) review of the rules in section 4c and who publishes them, (2) whether the Raid-Helper key is shared with your bot, and (3) what your bot stores on each `raidEvents` doc.
 
 ---
 
@@ -33,7 +35,7 @@ The three things we need from you are in section 10: (1) review of the Firestore
 | Gear sharing | Each member reports their own gear. Addon users in a party also inspect members who lack the addon. |
 | Armory web page | Public, view-only. Gear, enchant status, loot history, CSV export. Officers with a key also see extra detail. |
 | Loot council | Master looter flow, response buttons, voting, history. Details in section 7. |
-| Web events page | Officers create/delete Raid-Helper events through a request document and the helper. |
+| Raid schedule in game | Read from your roster (`schedule` on each group) and your bot's `raidEvents` docs. Creating events stays on your page. |
 | Calendar mirror (in-game calendar) | Behind a switch, off by default, only if in-game tests pass. |
 
 ### Explicitly later (not in the first version)
@@ -55,7 +57,8 @@ Chat posts of any kind. Real whispers. Chat channels. `/roll`. GDKP. Writing sig
 | Addon "Hysteria Guild" | Every member | Lua addon for the game client. Public source, published on CurseForge. |
 | Helper app | Officers only; one person (one PC) at first | A small Node.js program on a PC next to the game. Talks to Raid-Helper, Firestore and the game's files. Never published. |
 | Raid-Helper | Already used in the guild Discord | Stays the tool for events and sign-ups. |
-| Firestore + your website | You | Existing roster site, plus new Armory and Events pages. |
+| Firestore + your website | You | Existing roster, Raid schedule and bot pages, plus a new Armory page. |
+| Your Discord bot | You | Creates Raid-Helper events from your schedule page. We only read what it records. |
 | Warcraft Logs | Later | Consumables and a second gear source. Not in the first version. |
 
 Two terms used below:
@@ -74,17 +77,18 @@ So the game side syncs when the officer presses a "Sync" button in the addon (on
 ### 3.3 Diagram
 
 ```
- Web (GitHub Pages)                Firestore                      Helper (officer PC)
- Armory (public)      <-reads--    armory/, loot/                 <-- every 15 min -->  Raid-Helper
- Events (officers)    --request->  eventRequests/, events/        |                     (read events, create/delete)
-                                   (helper writes via officer     |
-                                    session; same flow as site)   |  writes one data file into the game folder
-                                                                  |  reads the addon's saved data after a reload
-                                                                  v
-                                                    Relay addon (that officer's game)
-                                                                  |  invisible addon messages
-                                                                  v
-                                       Member addons: events, loot council, gear self-report, inspect sharing
+ Your pages                        Firestore                          Helper (officer PC)
+ Roster, Raid schedule  --edit-->  rosters/main (groups, schedule) --public read every 15 min-->  |
+ "Create event" -> requests/ -> your bot -> Raid-Helper                                             |  Raid-Helper: read events
+                                   raidEvents/ (your bot)  --------public read every 15 min-->  |  and sign-ups (read only)
+ Armory (new, public) <-reads--    armory/, loot/, lootPrivate/  <--writes (officer session)--   |
+                                                                                                    |  writes one data file into the game folder
+                                                                                                    |  reads the addon's saved data after a reload
+                                                                                                    v
+                                                                      Relay addon (that officer's game)
+                                                                                                    |  invisible addon messages
+                                                                                                    v
+                                                Member addons: events, schedule, loot council, gear self-report, inspect sharing
 
  Later: Warcraft Logs API -> helper -> Firestore -> Armory "Consumables" view
 ```
@@ -94,8 +98,9 @@ So the game side syncs when the officer presses a "Sync" button in the addon (on
 | Flow | Direction | Trigger | How fresh |
 |---|---|---|---|
 | Raid-Helper events and sign-ups to helper | Raid-Helper to helper | 15-minute cycle | up to 15 min old |
-| Helper to Firestore (events mirror, armory, loot) | helper to Firestore | same cycle; armory/events only when changed | up to 15 min after the helper has the data |
-| Event requests from the Events page | web to Firestore to helper | helper checks every 2 min | about 2 min, then Raid-Helper posts in Discord |
+| Your roster, schedules and posted events to helper | Firestore to helper (public reads, no sign-in) | 15-minute cycle | up to 15 min old |
+| Helper to Firestore (armory, loot) | helper to Firestore | same cycle; armory only when changed | up to 15 min after the helper has the data |
+| Creating an event | your schedule page to your bot to Raid-Helper | an officer's click | yours; we are not involved |
 | Helper to the officer's game | helper to data file | written each cycle; the game reads it only at load | at the officer's next reload (Sync button) |
 | Officer's game to helper (gear, loot awards, name links) | saved data to helper | helper watches the saved file | at the officer's next reload or logout, then within about a minute |
 | Relay to members, members to relay | addon messages | on login and every 30 min; gear when it changes | seconds, if both are online; queued during boss fights |
@@ -108,20 +113,19 @@ The addon shows a Sync button, and a reminder after a raid ends (out of combat, 
 
 ## 4. What changes in your systems
 
-### 4a. GitHub repo (`mkmarkov/hysteria-tools`)
+### 4a. GitHub repo (`hysteria-tools`)
 
 | Change | Where |
 |---|---|
 | New top-level folder for the addon | `addon/HysteriaGuild/` |
 | New top-level folder for the helper app | `helper/` (never published to CurseForge) |
 | New page: Armory | `docs/armory.html`, `docs/armory.js` |
-| New page: Events (officers) | `docs/events.html`, `docs/events.js` |
-| One nav link on the roster page | `docs/index.html`: "Armory" link next to your existing links; "Events" link visible to unlocked officers only |
+| One nav link on the roster page | `docs/index.html`: an "Armory" link right after your "Raid schedule" link, and `#armoryLink` added after `#scheduleLink` in the mobile menu list. Two small edits. |
 | Rules additions and the backups fix | `firestore.rules` |
-| Deploy setup files | `firebase.json`, `.firebaserc` (if you do not have them) |
-| Docs | a short deploy note in `README.md` |
+| Deploy setup files | `firebase.json`, `.firebaserc`, only if you want command-line deploys (question 2). Not needed if you keep publishing from the console. |
+| Docs | a short paragraph in `README.md` on the new collections |
 
-Nothing else in `docs/` changes. `officer.js`, `ops.js`, `firebase-config.js`, `seed.json` and the roster logic are untouched. The new pages reuse `officer.js` as it is and load the same Firebase web SDK version as `index.html`. They use `textContent` only, never `innerHTML` with data.
+Nothing else in `docs/` changes. `schedule.html`, `bot.html`, `matching.html`, `officer.js`, `ops.js`, `firebase-config.js`, `seed.json` and the roster logic are untouched. The Armory page reuses `officer.js` as it is, loads the same Firebase web SDK version as your pages, links back to the roster and the Raid schedule, and reads `rosters/main` once for the group names. It uses `textContent` only, never `innerHTML` with data.
 
 CurseForge: the addon is packaged from `addon/HysteriaGuild/` only. The helper and the data folder never go into the package. No secrets, keys or account names go into the repo.
 
@@ -134,9 +138,11 @@ None of your existing collections change shape. All new ones are listed here.
 | `armory/{Name-Realm}` | Current gear, one doc per character | `name, realm, class, level, group` (nullable), `items` (map of slots "1" to "19", each: `itemId, enchantId, suffixId, equipLoc, source` ("self" or "inspect"), `by, seenAt`), `checkedAt, uploadedAt, uploaderUid` | helper (officer session); officers may delete | public |
 | `loot/{awardId}` | Loot award history. Create-only. | `kind` ("award" or "void"), `voids`, `itemId, itemName, itemString, quality, winner, winnerClass, group, instance, instanceId, difficulty, boss, encounterId, at, month, response, reason, votesFor, voters, councilSize, groupSize, ml, owner, replaced` (max 2 item strings), `uploadedAt, uploaderUid` | helper, create only | public |
 | `lootPrivate/{awardId}` | Officer-only side of an award. Create-only. | `discordId` (nullable), `votes` (voter to candidate), `notes` (candidate to note), `uploadedAt, uploaderUid` | helper, create only, same commit as its `loot` doc | officers |
-| `events/{raidHelperEventId}` | Mirror of upcoming Raid-Helper events, no Discord ids | `group, title, start, end, leader, signups` (list, max 80), `lastUpdated, createdViaWeb, uploadedAt, uploaderUid` | helper | officers |
-| `eventRequests/{requestId}` | "Create or delete this event" requests from the Events page | `action` ("create" or "delete"), `group, title, description, start, durationMin, leaderName, rhEventId, status, createdAt, createdByUid`, plus `cancelledAt, claimAt, error, doneAt` | officers create and cancel; helper updates status | officers |
-| `rosters/main/backups/{slot}` | existing, tightened (4c) | unchanged | roster page, stricter rule | public |
+| `rosters/main/backups/{slot}` | existing, tightened (4c) | unchanged | roster and schedule pages, stricter rule | public |
+
+`group` on `armory` and `loot` is your group id (`g1`, `g2`, ...), not a name, so renaming a group on your roster needs nothing from us. A group you delete shows as "Former group" in old history.
+
+We only **read** your `rosters/main` and `raidEvents` (both already public). We never write `requests`, `raidEvents`, `botconfig` or the roster itself.
 
 "Officer" means what your rules already mean: an auth session that holds a valid officer key (`isOfficer()`).
 
@@ -146,23 +152,26 @@ Size and write volume (our estimates; we have not re-checked current free-tier n
 |---|---|
 | Armory | about 2.5 KB per character; 300 characters is about 0.75 MB. Written only when a character's gear changed, or at most once per day as a refresh. |
 | Loot | about 0.6 KB public + 1 KB private per award; roughly 21,000 awards a year would be about 35 MB. Realistically far fewer. |
-| Events | about 4 KB each, under 100 docs. Written only when an event changed. |
-| Event request polling | one query every 2 min, about 720 reads a day. |
-| Website views | Armory loads one group (about 30 reads) or one group-month of loot (about 50 to 200 reads) per view. No live listeners. |
+| Reading your data | `rosters/main` once per 15-minute cycle (about 100 reads a day), plus the `raidEvents` docs. `raidEvents` grows every week; once we know it has a date field we read only recent ones (question 9), otherwise we read it hourly. |
+| Website views | Armory loads one group (about 30 reads) or one group-month of loot (about 50 to 200 reads), plus one read of `rosters/main` for the group names. No live listeners. |
 | Per-day totals | well under the Spark limits of 50k reads and 20k writes a day, assuming those limits are still current. This adds to whatever the bot already uses. |
 | Roster edit (after the backups fix) | about 8 document reads per edit instead of fewer. Limit per transaction is 20. |
 
-All queries use equality filters only, so no composite indexes are needed.
+All queries filter on a single field, so no composite indexes are needed.
 
 ### 4c. Firestore rules
 
-**What stays as it is:** the `isOfficer()` function, `officerKeys`, `officerSessions`, `rosters/main` (read, create, update, delete rules), `botconfig/*`, `matching/{key}` and the catch-all deny at the end. We insert new blocks above the final catch-all and replace only the `backups` block.
+We wrote these two changes against your current `firestore.rules` (the version with the `requests` and `raidEvents` blocks).
 
-**Important about deploys:** `firebase deploy --only firestore:rules` replaces the whole live ruleset. So before the first deploy we copy the live rules from the console and compare them with the `firestore.rules` in the repo. If they differ in any way, we stop and ask you. After each deploy we check: unlock the roster page and edit a note and revert it, open the bot settings page, run the helper once. If anything fails, the previous file is redeployed at once.
+**What stays as it is:** the `isOfficer()` and `botInt()` functions, `officerKeys`, `officerSessions`, `rosters/main` (read, create, update, delete rules), `botconfig/*`, `requests/{id}`, `raidEvents/{id}`, `matching/{key}` and the catch-all deny at the end. We insert one new block and replace only the `backups` block. No name clashes: our functions start with `hg`, and our collections (`armory`, `loot`, `lootPrivate`) are new.
 
-#### Block 1: Armory and loot (first deploy)
+**Important about publishing:** publishing replaces the whole live ruleset, so a stale copy would wipe your newest blocks (or ours). We suggest one path only: you merge the pull request and publish master's `firestore.rules` from the console, as your file header says you do now. Before that, we compare the live rules in the console with master's file; if they differ, we stop and ask you. After publishing, we check: unlock the roster page and edit a note and revert it, change a group's event description on the schedule page and revert it (both use the backups rule), open the bot settings page and confirm the schedule page still shows the bot online, run the helper once. If anything fails, you re-paste the previous file at once.
 
-Insert above the final `match /{document=**}` block. It defines four small helper functions (`hgStr`, `hgOptStr`, `hgOptInt`, `hgStamp`) that block 3 also uses, so they must stay.
+There is now only one rules change. The second deploy for an events page is gone, because your schedule page covers it.
+
+#### Block 1: Armory and loot
+
+Insert it after the closing `}` of the `match /matching/{key}` block and before the `// everything else is closed` comment. It defines four small helper functions (`hgStr`, `hgOptStr`, `hgOptInt`, `hgStamp`).
 
 ```
     // ---------------- Hysteria Guild: Armory + loot history ----------------
@@ -253,11 +262,11 @@ What each block does:
 - **`loot`.** Anyone can read. Create-only: no update, no delete, for any key. A mistake is fixed by adding a new "void" entry that points at the old award. Because deletes are blocked, GDPR erasure would go through the Firebase console (you).
 - **`lootPrivate`.** Officers only, read and create. It can be created only in the same commit as its `loot` doc (`existsAfter`). It holds the Discord id, who voted for whom, and council notes. None of that is on the public doc.
 
-#### Block 2: backups fix (first deploy)
+#### Block 2: backups fix
 
 The weakness today: any officer key can write any content into any of the 50 roster backup slots, because the backup rule only checks field names and a slot number. One leaked or misused key could replace every backup with junk and then damage the roster.
 
-The fix: a backup slot may only receive the exact roster version that is being replaced, in the same transaction. Replace your current `backups` block with:
+The fix: a backup slot may only receive the exact roster version that is being replaced, in the same transaction. Replace your current `backups` block (the `// rolling backups of the previous 50 versions` comment and the `match /backups/{slot}` block inside `rosters/main`, which your new commits did not change) with:
 
 ```
       // rolling backups of the previous 50 versions. A backup can only hold the roster version being replaced right now,
@@ -274,75 +283,11 @@ The fix: a backup slot may only receive the exact roster version that is being r
       }
 ```
 
-We read your `index.html` and believe `op()` and `importState()` already write `backups/{version % 50} = {version, state, savedAt}` in the same transaction that sets `rosters/main` to `version + 1`. If so, no page change is needed. Please check that this matches reality (question 6). Two caveats: the deep comparison of `state` has not been tested against a real roster edit, and 50 junk edits could still rotate real states out. As a second safety net the helper keeps an hourly local copy of the roster (read-only). We considered create-only backups per version; they need a page change, grow storage about 33 KB per edit, and need an admin prune, so we did not pick them.
+We read your pages and believe all three roster writers already do this: `op()` and `importState()` in `index.html`, and the new `op()` in `schedule.html`. Each writes `backups/{version % 50} = {version, state, savedAt}` in the same transaction that sets `rosters/main` to `version + 1`. If so, no page change is needed. Please check that this matches reality (question 6). Your bot writes with a service account, which skips the rules, so the fix cannot block it. Two caveats: the deep comparison of `state` (which now holds the `schedule` maps) has not been tested against a real edit, and 50 junk edits could still rotate real states out. As a second safety net the helper keeps a local copy of each roster version it reads. We considered create-only backups per version; they need a page change, grow storage about 33 KB per edit, and need an admin prune, so we did not pick them.
 
-#### Block 3: events (second deploy, with the Events page)
+#### What we dropped
 
-Needs block 1's helper functions. Only officers can create events (every group leader is an Officer and already has a personal key). "Own group only" is a UI pre-selection, not enforced, because officer keys carry no group.
-
-```
-    // ---------------- Hysteria Guild: events (web) ----------------
-    // Upcoming Raid-Helper events, mirrored by the helper (no Discord ids). Officers only.
-    match /events/{rhId} {
-      allow read: if isOfficer();
-      allow create, update: if isOfficer()
-        && rhId.matches('^[0-9]{6,24}$')
-        && request.resource.data.keys().hasOnly(['group', 'title', 'start', 'end', 'leader', 'signups', 'lastUpdated',
-             'createdViaWeb', 'uploadedAt', 'uploaderUid'])
-        && hgStr(request.resource.data.group, 1, 32)
-        && hgStr(request.resource.data.title, 0, 100)
-        && request.resource.data.start is int && request.resource.data.end is int
-        && hgOptStr(request.resource.data, 'leader', 64)
-        && request.resource.data.signups is list && request.resource.data.signups.size() <= 80
-        && hgStamp(request.resource.data);
-      allow delete: if isOfficer();
-    }
-
-    // "Please create / delete this event" requests from the web page. The helper (officer session) talks to Raid-Helper.
-    match /eventRequests/{reqId} {
-      allow read: if isOfficer();
-      allow create: if isOfficer()
-        && reqId.matches('^[A-Za-z0-9_-]{12,40}$')
-        && request.resource.data.keys().hasOnly(['action', 'group', 'title', 'description', 'start', 'durationMin',
-             'leaderName', 'rhEventId', 'status', 'createdAt', 'createdByUid'])
-        && request.resource.data.action in ['create', 'delete']
-        && hgStr(request.resource.data.group, 1, 32)
-        && request.resource.data.status == 'new'
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.createdByUid == request.auth.uid
-        && (
-          (request.resource.data.action == 'create'
-            && hgStr(request.resource.data.title, 3, 80)
-            && hgOptStr(request.resource.data, 'description', 1000)
-            && hgStr(request.resource.data.leaderName, 1, 40)
-            && request.resource.data.start is int
-            && request.resource.data.start > request.time.toMillis() / 1000
-            && request.resource.data.start < request.time.toMillis() / 1000 + 90 * 86400
-            && request.resource.data.durationMin is int
-            && request.resource.data.durationMin >= 30 && request.resource.data.durationMin <= 600
-            && !('rhEventId' in request.resource.data))
-          || (request.resource.data.action == 'delete'
-            && request.resource.data.rhEventId is string && request.resource.data.rhEventId.matches('^[0-9]{6,24}$'))
-        );
-      allow update: if isOfficer() && (
-          // cancel a request the helper hasn't picked up yet
-          (resource.data.status == 'new'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt'])
-            && request.resource.data.status == 'cancelled'
-            && request.resource.data.cancelledAt == request.time)
-          // the helper records progress
-          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'claimAt', 'rhEventId', 'error', 'doneAt'])
-            && request.resource.data.status in ['creating', 'deleting', 'done', 'error']
-            && hgOptStr(request.resource.data, 'rhEventId', 24)
-            && hgOptStr(request.resource.data, 'error', 200))
-        );
-      allow delete: if false;
-    }
-```
-
-- **`events`.** Mirror of upcoming Raid-Helper events, readable and writable by officers only. It holds no Discord ids.
-- **`eventRequests`, create.** An officer can file a "create" request (title, time between now and 90 days ahead, duration 30 to 600 min, leader name) or a "delete" request (a Raid-Helper event id). Status must start as `new`, with a server timestamp and the requester's own uid.
-- **`eventRequests`, update.** Two cases only. The requester cancels a request that is still `new`. Or the helper moves it through `creating`, `deleting`, `done`, `error`, touching only the progress fields. Nobody can edit the request content after creation. No deletes.
+The `events` and `eventRequests` collections and their rules block from the earlier draft are gone. Your `requests` and `raidEvents` rules already cover event creation, and limit it to officers.
 
 ### 4d. Auth
 
@@ -356,9 +301,38 @@ No service account. No new secrets in the repo. No Cloud Functions. The officer 
 
 ### 4e. Your Discord bot
 
-Not required for the first version. We do not read your bot's code, its Firestore config or its Discord token.
+We do not need any change to it, and we do not read its code, its Firestore config or its Discord token. We read only what it publishes for everyone: the `raidEvents` docs. One optional addition would help us (4f).
 
-Later, we might ask for one thing: a role-based read-only snapshot of guild members and their roles, so the helper can map Discord roles to raid groups without our own reader (section 6). If your bot already has a safe way to expose that, we would use it instead of keeping our own reader. We would not ask the bot to post loot, events or anything else.
+Later, we might ask for one more thing: a read-only snapshot of guild members and their Discord roles, so the helper can map roles to raid groups without our own reader (section 6). We would not ask the bot to post loot, events or anything else.
+
+### 4f. Your Raid schedule page and our plan
+
+**What we reuse (read only):**
+
+| From your system | What we use it for |
+|---|---|
+| Group list in `rosters/main` (id, name) | The one list of raid groups. Our data is keyed by your group id, so renames on your roster flow through. We keep no second group list. |
+| Group leader (`leader` -> player name) | Default loot council members per group. An officer links the name to a game character once in the addon. |
+| `schedule.channelId` per group | The main way to tell which group a Raid-Helper event belongs to (the event's channel). |
+| `schedule.days` and `schedule.time` | "Next raids" per group inside the game, with the same Wednesday-reset weeks as your page. |
+| `raidEvents/{gid}_{date}` | Marks a raid date as posted, and (if it holds the Raid-Helper event id) links that event to its group exactly. |
+| Group membership (slots with class and spec) | Not in the first version. Later it could give a character's group on the Armory, and attendance. |
+
+**What we will not build, because your page already does it:**
+
+- Our own events web page, its request collection and its rules.
+- Event creation or deletion through Raid-Helper by our helper. Our helper only reads Raid-Helper.
+- A per-group "which channel do events go to" setting. Yours is the one place.
+- A separate group list or group names in our config.
+
+**What we would ask you to add (optional, small):**
+
+On each `raidEvents` doc, please store `eventId` (the Raid-Helper event id), `gid`, `date`, `channelId` and `startTime` (unix seconds, as Raid-Helper returns it). With the event id we can tie each Raid-Helper event to its group without guessing from channels. With `startTime` both your page and our addon can show the exact time. With `date` as a field, readers can ask for recent events only instead of the whole growing collection. If the id is already the last number in `url`, tell us and we will read it from there.
+
+**What we noticed in passing** (offered as help, not as requests):
+
+- Time zone. Your page says start times are Raid-Helper time (Bulgaria). In our one create test through the Raid-Helper API, a time of "04:00" came back as 04:00 UTC. That may mean the API reads times as UTC, not as the server's zone. If so, events posted from the schedule page would start 2 to 3 hours off. Once your bot posts an event, we will compare its stored start time with the schedule (read only) and tell you what we find (question 10).
+- The schedule page listens to the whole `raidEvents` collection. It grows every week, so each page view reads more over time. A date filter (or a limit to recent dates) would keep it small.
 
 ---
 
@@ -385,10 +359,11 @@ The addon's own UI. Its code is public and runs on players' PCs, so anyone can e
 | Fake an officer message | Rank comes from the roster, not from the message. Non-officer relay announcements are ignored. |
 | Vote in or start a loot session without standing | Votes are accepted only from the council list, awards only from the session's master looter. Session starts are checked against rank or raid role. |
 | Poison data that reaches Firestore | Members never talk to Firestore. All uploads come from the helper, which validates every record (types, ranges, sizes) before upload, and the rules validate again. |
+| Odd values in your roster or `raidEvents` docs | The helper checks types and sizes of everything it reads from your docs, strips control characters, and skips what does not fit. Nothing from your docs is ever run as code in the game. |
 
 ### 5.4 Officer-only data
 
-Discord ids, how each officer voted, and council notes are officer-only. They exist in two places: the helper PC, and Firestore `lootPrivate` and `events` (officer-read). They never travel to ordinary members in the game. Raid-Helper's Discord ids stay on the helper PC; only character names go into the data file the game reads. The Armory shows them only to unlocked officers.
+Discord ids, how each officer voted, and council notes are officer-only. They exist in two places: the helper PC, and Firestore `lootPrivate` (officer-read). They never travel to ordinary members in the game. Raid-Helper's Discord ids stay on the helper PC; only character names go into the data file the game reads. The Armory shows them only to unlocked officers.
 
 ### 5.5 Append-only history
 
@@ -411,13 +386,13 @@ The addon never calls the chat send functions, never joins chat channels, never 
 
 | Service | What we verified | Key | Held by | Stored | What it can do | Rotation |
 |---|---|---|---|---|---|---|
-| Raid-Helper API (v4) | With the server key: read events and sign-ups; create an event; delete an event (create then delete, done in one test channel only). Sign-up write-back: **unverified**, not planned. Edit (PATCH): untested, not planned. | server API key | the officer running the helper | local config folder on the helper PC, outside the repo, git-ignored | read events, create events, delete events | reset the key before release |
+| Raid-Helper API (v4) | With the server key: read events and sign-ups. Create and delete also worked in one earlier test (in one test channel, created then deleted), but we **no longer plan to use them**; your bot creates events. Reading one event's sign-ups needs no key. Sign-up write-back: **unverified**, not planned. | server API key (we believe it is the same key your bot uses) | the officer running the helper | local config folder on the helper PC, outside the repo, git-ignored | the key itself can create and delete events; our helper only reads | **not reset by us without you**, because a reset would also break your bot (question 11). The helper can also run without any key (it then sees only events your bot posted). |
 | Warcraft Logs API v2 | Client credentials work (we can get a token). Which site hosts this game flavour's reports is **still to be confirmed**; guild says it is supported. | OAuth client credentials | same officer | same | read public reports; private guild logs would need a different flow | reset before release; not used in the first version |
 | Read-only Discord reader | A read-only reader we used during setup to map Discord roles to raid groups. GET requests only. | a bot token | same officer | same | read members, roles and channels | token reset before release; the reader goes away after setup unless you provide a snapshot (4e) |
 
-Raid-Helper details worth knowing: the time zone of the create call looks like UTC (a time of "04:00" came back as 04:00 UTC); we will confirm the exact rule before the Events page goes live, and the web page converts explicitly from Europe/Sofia. The list endpoint returns a large response (about 380 KB); we are checking whether it supports time filters and meanwhile we poll sparingly. Back-off on 429 and 5xx errors, and we will ask about rate limits.
+Raid-Helper details worth knowing: in our one create test the time looked like it was read as UTC (see 4f, time zone). For display we only use the start time Raid-Helper itself returns, so our side does not depend on that rule. The list endpoint returns a large response (about 380 KB); we are checking whether it supports time filters and meanwhile we poll sparingly. Back-off on 429 and 5xx errors, and we will ask about rate limits.
 
-All keys used during setup, including the Raid-Helper key and the Discord reader token, will be reset before release. The only secrets the helper needs at runtime are a Raid-Helper key and a personal officer key.
+Keys used during setup, such as the Discord reader token, will be reset before release. The Raid-Helper server key is the exception: we will not reset it without you. The only secrets the helper needs at runtime are a personal officer key and, optionally, the Raid-Helper key.
 
 ---
 
@@ -433,7 +408,7 @@ All keys used during setup, including the Raid-Helper key and the Discord reader
 6. On Award, the item is given directly to the winner from the corpse (master-loot function), from the master looter's click. Results show in the addon's own frames, not in chat.
 7. The award is recorded and goes to the Armory via the relay and helper.
 
-**Council:** the master looter always; by default the group's leaders and all officers (per raid group). Editable before a session starts. Options: self vote, multi vote, anonymous, hide votes, observe.
+**Council:** the master looter always; by default the group's leader (from your roster) and all officers (per raid group). Editable before a session starts. Options: self vote, multi vote, anonymous, hide votes, observe.
 
 **Out-of-raid voters:** council members who are not in the raid receive the session over guild addon messages and vote back to the master looter by addon-message whisper. Boss-fight lockdown applies: messages queue until it ends.
 
@@ -464,8 +439,8 @@ Sizes: S = hours, M = about a day, L = several days of work.
 |---|---|---|---|
 | 1 | Addon skeleton and an in-game test tab for the open API questions (section 9) | M | no |
 | 2 | CurseForge project and package script | S | repo: addon folder |
-| 3 | Firestore rules: backups fix, armory, loot, lootPrivate; CLI deploy setup | S | **yes: rules deploy** |
-| 4 | Helper core: config, logging, dry-run, 15-minute scheduler, Raid-Helper reader | M | no |
+| 3 | Firestore rules: backups fix, armory, loot, lootPrivate | S | **yes: one rules change, you publish** |
+| 4 | Helper core: config, logging, dry-run, 15-minute scheduler, Raid-Helper reader, reader for your roster and `raidEvents`, event-to-group mapping | M | reads only |
 | 5 | Helper data file writer and the small data-only addon folder | S | no |
 | 6 | Addon: reads the data file, Events tab, Sync button and reminder | M | no |
 | 7 | Addon: sign-up to character matching, officer tab | S | no |
@@ -478,11 +453,11 @@ Sizes: S = hours, M = about a day, L = several days of work.
 | 14 | Loot council: session, items, responses | M | no |
 | 15 | Loot council: voting frame, options, history popup | L | no |
 | 16 | Loot council: award, record, forward | S to M | no |
-| 17 | Web events: events mirror, Events page, request handling, helper create/delete | M | **yes: second rules deploy, new page, link** |
+| 17 | Raid schedule in game: next raid dates per group and a "posted" mark, from your schedule data | S | reads only |
 | 18 | Calendar mirror (switch, off) | S to M | no |
 | Later | Warcraft Logs consumables, trade helper, loot council extras | M to L each | Firestore, Armory page |
 
-Steps 3, 10, 11 and 17 are the ones that touch your repo and Firebase. The rest is local or in the addon folder.
+Steps 3, 10 and 11 are the ones that change your repo or Firebase. Steps 4 and 17 only read your public docs. The rest is local or in the addon folder. The earlier draft's web events step (a new page, a second rules change, Raid-Helper writes) is gone.
 
 ---
 
@@ -498,8 +473,10 @@ Each item is an in-game or API test we have not run yet.
 | Inspect behaviour (throttle, enchant ids in item links, many inspects in a raid) | Slower pacing, or inspect only on demand, or only the helper's officer inspects. Self-reports still work. |
 | Guild addon messages reach a council member in another zone or instance, and show nothing in chat | Council limited to people in the raid; relay traffic via guild messages only. |
 | UI reload from our button click works, and a timer cannot do it | Button shows "type /reload" text in our own frame, last resort. |
-| Raid-Helper time zone rule on create | Adjust the helper's formatting; a guard compares the returned start time and deletes a wrong event. Go-live for the Events page waits for this. |
-| Raid-Helper changes or drops its v4 create | The helper logs the error on the request; officers create events in Raid-Helper by hand meanwhile. |
+| An event is tied to the wrong raid group | Exact match through `raidEvents` when it holds the event id; otherwise the group's schedule channel; the group is fixed when first seen, so a later move to an archive channel does not change it. Officers can assign unknown channels in the addon. |
+| Which time zone "Raid-Helper time" really is | Events show Raid-Helper's own start time, so they are right either way. The in-game "next raids" list shows the schedule time as text, labelled, until we have checked one real posted event. |
+| A Raid-Helper key reset breaks your bot or our helper | We never reset it without you; the helper can run without a key. |
+| A rules publish from an old copy wipes newer blocks | One publish path, always master's file; compare with the live rules first. |
 | Warcraft Logs host for this game flavour | No consumables tracker until resolved. |
 | The Raid-Helper sign-up write endpoint, and event edit | We do not plan either. |
 
@@ -507,16 +484,25 @@ Each item is an in-game or API test we have not run yet.
 
 ## 10. Questions for you
 
-1. **Plan and quota.** Is the Firebase project on Spark (free) or Blaze (paid)? How close is it to quota today (your bot reads its config about every 15 s)?
-2. **Rules delivery.** Do you want a pull request that you deploy yourself, or may we deploy from the CLI after you review the diff?
-3. **Unknown writers.** Does your bot or any other tool of yours write to collections we do not know about, or depend on the catch-all deny rule in a way our added blocks could affect?
-4. **Sync tools and matching.** What are the "sync tools" that write the `matching` document? How do they get the in-game roster? Can we reuse that character-to-Discord link, ideally with Discord user ids, instead of building our own?
-5. **Repo layout.** Is a new top-level `addon/HysteriaGuild/` folder (and `helper/`) in this repo fine, with CurseForge publishing from it? What branch and PR workflow do you want for the addon and the new pages?
-6. **Backups fix.** Do you want the backups fix applied now, separately from the rest? Does your page write backups in the same transaction as the roster update, as we believe from `index.html`?
-7. **Bot access.** Would you give read access to the bot repo, or do you prefer to keep the bot fully separate?
-8. **REST quirks.** Is there anything in your setup (API key restrictions, App Check, enabled auth providers) that the helper's REST calls to Firestore and anonymous sign-in would trip over?
+Answered by your new code, so dropped from the earlier draft: which channel each group's events go to (your `schedule.channelId`), and how officers create events (your schedule page).
 
-If you only have time for a few: 2 (how rules get deployed), 3 (unknown writers) and 4 (matching data) block us most.
+1. **Plan and quota.** Is the Firebase project on Spark (free) or Blaze (paid)? How close is it to quota today? Your bot reads its config about every 15 s, and the schedule page now listens to the whole `raidEvents` collection.
+2. **Rules publishing.** We suggest you merge the pull request and publish master's `firestore.rules` from the console, as you do now, so there is only one publish path. Is that fine, or would you rather we publish from the command line after your review?
+3. **Unknown writers.** Besides `botconfig`, `requests`, `raidEvents` and `matching`, does your bot or any other tool write to collections we do not know about, or depend on the catch-all deny rule in a way our added block could affect?
+4. **Sync tools and matching.** What are the "sync tools" that write the `matching` document? How do they get the in-game roster? Can we reuse that character-to-Discord link, ideally with Discord user ids, instead of building our own?
+5. **Repo layout.** Is a new top-level `addon/HysteriaGuild/` folder (and `helper/`) in this repo fine, with CurseForge publishing from it? What branch and pull request workflow do you want for the addon and the Armory page?
+6. **Backups fix.** Do you want the backups fix applied now, separately from the rest? Do all three roster writers (`op()` and `importState()` in `index.html`, `op()` in `schedule.html`) write the backup in the same transaction as the roster update, as we read it? Does anything else write `rosters/main` from a browser?
+7. **Bot access.** Would you give read access to the bot repo (the event part is enough), or do you prefer to keep the bot fully separate? Questions 9 to 12 are the parts we would otherwise guess.
+8. **REST quirks.** Is there anything in your setup (API key restrictions, App Check, enabled auth providers) that the helper's REST calls to Firestore and anonymous sign-in would trip over?
+9. **`raidEvents` fields.** What does your bot store on each `raidEvents` doc besides `url`? Would you add `eventId` (the Raid-Helper id), `gid`, `date`, `channelId` and `startTime` (4f)? If the event id is the last number of `url`, a yes is enough.
+10. **Time zone.** Have you checked a posted event's start time in Discord against the schedule? Does the bot send a time zone to Raid-Helper, or only the date and "HH:MM"? (Our one test hinted that the API reads times as UTC.)
+11. **Raid-Helper key.** Is the key in your bot's settings the same server key we used for testing (one key per Discord server)? May our helper keep a copy for reading only, or should it run without a key and see only events your bot posted? Either way, we will not reset it without you.
+12. **Event leader.** Who does your bot set as the Raid-Helper leader of a posted event? If it maps your roster's group leader to a Discord user, where does that mapping live? We would reuse it rather than build another.
+13. **Events made by hand.** Do officers still create Raid-Helper events directly in Discord, outside your page? If not, our helper can drop the key and read only what your bot posted.
+14. **Group ids.** We key loot history and the Armory by your group ids (`g1`, `g2`, ...). Do you ever delete and recreate groups (for example each season), or only rename them?
+15. **Edit and delete.** Do you plan to add delete or edit of posted events to your page? We will not build one; we only want to know whether to expect events to disappear from `raidEvents`.
+
+If you only have time for a few: 2 (rules publishing), 9 (`raidEvents` fields) and 11 (Raid-Helper key) matter most to us.
 
 ---
 
@@ -526,22 +512,19 @@ If you only have time for a few: 2 (how rules get deployed), 3 (unknown writers)
 
 | Change | Files in the pull request |
 |---|---|
-| Rules (block 1 and the backups fix, first deploy) | `firestore.rules`, `firebase.json`, `.firebaserc`, `README.md` (deploy note) |
-| Rules (block 3, second deploy) | `firestore.rules` |
-| Armory page | `docs/armory.html`, `docs/armory.js`, one added link line in `docs/index.html` |
-| Events page | `docs/events.html`, `docs/events.js`, link lines in `docs/index.html` and `docs/armory.html` |
+| Rules (block 1 and the backups fix) | `firestore.rules`, `README.md` (short note); `firebase.json` and `.firebaserc` only if you choose command-line deploys |
+| Armory page | `docs/armory.html`, `docs/armory.js`, one link line and one mobile-menu entry in `docs/index.html` |
 | Addon | everything under `addon/HysteriaGuild/` (Lua, TOC, media). Not linked to your site. |
 | Helper | everything under `helper/` (Node.js, no npm dependencies) |
 
 ### Checklist
 
-- [ ] Diff of the live rules from the console versus `firestore.rules` in the repo: identical before our first deploy.
-- [ ] Existing blocks unchanged: `isOfficer()`, `officerKeys`, `officerSessions`, `rosters/main`, `botconfig/*`, `matching/{key}`, catch-all deny.
+- [ ] Diff of the live rules from the console versus master's `firestore.rules`: identical before our change is published.
+- [ ] Existing blocks unchanged: `isOfficer()`, `botInt()`, `officerKeys`, `officerSessions`, `rosters/main`, `botconfig/*`, `requests/{id}`, `raidEvents/{id}`, `matching/{key}`, catch-all deny.
 - [ ] Block 1: public reads on `armory` and `loot` are what you want; `loot` and `lootPrivate` are create-only; `lootPrivate` is officer-only.
-- [ ] Backups rule: matches how your page writes backups in the roster transaction.
-- [ ] Block 3: `events` and `eventRequests` are officer-only; request content cannot be edited after creation.
+- [ ] Backups rule: matches how your roster and schedule pages write backups in the roster transaction.
 - [ ] No secrets, keys, tokens, account names or personal data in any file of the pull request.
-- [ ] New pages use `textContent` only and touch nothing in the roster logic.
+- [ ] The Armory page uses `textContent` only and touches nothing in the roster or schedule logic.
 - [ ] Quota impact acceptable given your current usage (question 1).
-- [ ] After the rules deploy: roster unlock and edit works, bot settings page works, a browser with no key can read `armory` and `loot` but cannot write, and cannot read `lootPrivate` or `events`.
+- [ ] After publishing: roster unlock and edit works, a schedule save works, the bot settings page works, the schedule page still shows the bot, a browser with no key can read `armory` and `loot` but cannot write, and cannot read `lootPrivate`.
 - [ ] Your answers to section 10.
