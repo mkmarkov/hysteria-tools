@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hysteria · Raid schedule</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2b303b; --text:#e6e6e6; --muted:#8b93a3;
+  --gold:#e8c46a; --danger:#e5605b; --ok:#5fbf77; --warn:#ffb35c; --accent:#6aa6ff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button:hover{border-color:#4a5262}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:#2a3b5c;border-color:#3d5687}
+input[type=text],input[type=time],textarea{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;min-width:0}
+input:disabled,textarea:disabled{opacity:.8}
+a{color:#8fb8ff}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
+h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
+.spacer{flex:1}
+.small{font-size:12px;color:var(--muted)}
+.pill{font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.pill.edit{color:var(--ok);border-color:#2f6b40}
+main{padding:14px 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
+.chead{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ttl{font-family:Cinzel,serif;font-weight:700;font-size:17px}
+.sec{padding:10px 14px;border-bottom:1px solid #20242d}
+.sec:last-child{border-bottom:none}
+.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:6px;display:flex;gap:8px;align-items:center}
+.days{display:flex;gap:4px;flex-wrap:wrap}
+.day{padding:4px 9px;border-radius:999px;font-size:12px}
+.day.on{background:#2a3b5c;border-color:#3d5687;color:#fff}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row input[type=text]{flex:1}
+.next{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.next .wk{font-size:11px;color:var(--muted);margin-top:4px}
+.next .past{color:var(--muted);text-decoration:line-through}
+.next .soon{color:var(--gold);font-weight:600}
+.imgs{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.slot{position:relative;aspect-ratio:16/9;border:1px dashed var(--line);border-radius:6px;overflow:hidden;background:var(--panel2);cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px;text-align:center}
+.slot img{width:100%;height:100%;object-fit:cover;display:block}
+.slot.sel{outline:2px solid var(--gold);outline-offset:1px;border-style:solid}
+.slot .n{position:absolute;left:3px;top:2px;font-size:10px;background:#000a;border-radius:3px;padding:0 4px;color:#fff}
+.slot.bad{color:var(--danger)}
+.imgedit{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.imgedit .row span{font-size:11px;color:var(--muted);width:16px}
+.preview{margin-top:8px;border-radius:8px;overflow:hidden;border:1px solid var(--line);max-height:180px}
+.preview img{width:100%;max-height:180px;object-fit:cover;display:block}
+textarea{width:100%;min-height:60px;resize:vertical}
+.foot{display:flex;gap:8px;align-items:center;padding:10px 14px;flex-wrap:wrap}
+.chg{font-size:11px;padding:0 6px;border-radius:4px;border:1px solid #3d5687;color:#8fb8ff}
+.msg{grid-column:1/-1;max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2b1e1e;border:1px solid #6b2f2f;color:#ffd0cc;padding:8px 14px;border-radius:8px;display:none;z-index:50;max-width:90vw}
+#toast.info{background:#1e2b22;border-color:#2f6b40;color:#d4f5dc}
+.ro .editonly{display:none!important}
+@media (max-width:420px){main{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body class="ro">
+<header>
+  <h1>Hysteria · Raid schedule</h1>
+  <span id="mode" class="pill">View only</span>
+  <span class="small">Raid reset: Wednesday · times are server time</span>
+  <span class="spacer"></span>
+  <a href="./" class="small">← Raid roster</a>
+</header>
+<main id="app"><div class="msg">Loading…</div></main>
+<div id="toast"></div>
+
+<script type="module">
+// Each raid group's schedule: its usual raid days and time, up to 5 event pictures (one selected), and the
+// Discord channel its events / calendar go to. Stored on the group in the roster (rosters/main, op
+// "setSchedule" in ops.js), so it has the same officer-only editing, transactions and backups as the roster.
+// Everyone can view; officers edit after unlocking with their key (officer.js).
+import { firebaseConfig } from "./firebase-config.js";
+import { applyOp, OpError, IMAGE_SLOTS } from "./ops.js";
+import { officerAccess } from "./officer.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeFirestore, doc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "value") n.value = v;
+    else if (k === "checked" || k === "disabled") n[k] = !!v;
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+};
+function toast(msg, info) {
+  const t = $("#toast"); t.textContent = msg; t.className = info ? "info" : ""; t.style.display = "block";
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 3500);
+}
+
+// ---------- dates ----------
+// Raid lockouts reset on Wednesday, so a raid week runs Wednesday → Tuesday.
+const RESET_DAY = 3; // Wednesday (JS: 0 = Sunday)
+const WEEK = [3, 4, 5, 6, 0, 1, 2]; // day chips in lockout order
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const fmtDate = d => d.toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short"});
+function lockoutStart(today) { return addDays(today, -((today.getDay() - RESET_DAY + 7) % 7)); }
+// raid dates of the current lockout and the next ones
+function upcoming(days, weeks = 3) {
+  const today = startOfDay(new Date()), w0 = lockoutStart(today), out = [];
+  for (let w = 0; w < weeks; w++) {
+    const start = addDays(w0, 7 * w);
+    const dates = [...days].map(d => addDays(start, (d - RESET_DAY + 7) % 7)).sort((a, b) => a - b);
+    out.push({start, end: addDays(start, 6), dates});
+  }
+  return {today, weeks: out};
+}
+
+// ---------- state ----------
+let S = null, officer = false, db = null, ROSTER = null;
+const drafts = new Map();  // gid -> edited schedule (only while a card has unsaved changes)
+const cards = new Map();   // gid -> card element
+const BLANK = () => ({days: [], time: "", images: Array(IMAGE_SLOTS).fill(""), image: null, channelId: "", title: "", description: ""});
+const saved = g => ({...BLANK(), ...(g.schedule || {}), images: [...(g.schedule?.images || []), ...Array(IMAGE_SLOTS).fill("")].slice(0, IMAGE_SLOTS)});
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const playerName = pid => (S.players.find(p => p.id === pid) || {}).name;
+
+async function op(body) {
+  if (!officer) { toast("View only – unlock with your officer key on the roster page"); return false; }
+  try {
+    await runTransaction(db, async tx => {
+      const snap = await tx.get(ROSTER);
+      const cur = snap.data(), st = structuredClone(cur.state);
+      applyOp(st, body);
+      tx.set(ROSTER, {version: cur.version + 1, state: st, updatedAt: serverTimestamp()});
+      tx.set(doc(db, "rosters", "main", "backups", String(cur.version % 50)), {version: cur.version, state: cur.state, savedAt: serverTimestamp()});
+    });
+    return true;
+  } catch (e) {
+    toast(e instanceof OpError ? e.message : "Could not save: " + (e.message || e));
+    return false;
+  }
+}
+
+// ---------- rendering ----------
+function render() {
+  if (!S) return;
+  document.body.classList.toggle("ro", !officer);
+  $("#mode").textContent = officer ? "Editing" : "View only";
+  $("#mode").className = "pill" + (officer ? " edit" : "");
+  $("#mode").title = officer ? "" : "Officers: unlock with your key on the roster page";
+  if (!S.groups.length) { $("#app").replaceChildren(el("div", {class: "msg"}, "No raid groups yet.")); return; }
+  const list = [];
+  for (const g of S.groups) {
+    // a card with unsaved changes is left alone so typing isn't interrupted by other people's edits
+    if (drafts.has(g.id) && cards.has(g.id)) { list.push(cards.get(g.id)); continue; }
+    const c = buildCard(g); cards.set(g.id, c); list.push(c);
+  }
+  for (const gid of [...cards.keys()]) if (!S.groups.some(g => g.id === gid)) { cards.delete(gid); drafts.delete(gid); }
+  $("#app").replaceChildren(...list);
+}
+
+function buildCard(g) {
+  const sch = () => drafts.get(g.id) || saved(g);
+  const edit = fn => { const d = structuredClone(sch()); fn(d); same(d, saved(g)) ? drafts.delete(g.id) : drafts.set(g.id, d); refresh(); };
+  const ro = !officer;
+  const leader = g.leader && playerName(g.leader);
+
+  // parts that change while editing
+  const nextBox = el("div", {class: "next"});
+  const imgGrid = el("div", {class: "imgs"});
+  const preview = el("div");
+  const chg = el("span", {class: "chg", style: "display:none"}, "unsaved");
+  const saveBtn = el("button", {class: "primary", onclick: async () => {
+    saveBtn.disabled = true;
+    if (await op({op: "setSchedule", gid: g.id, schedule: drafts.get(g.id)})) { drafts.delete(g.id); toast(`Saved ${g.name}'s schedule`, true); render(); }
+    else refresh();
+  }}, "Save");
+  const discardBtn = el("button", {onclick: () => { drafts.delete(g.id); const c = buildCard(g); cards.get(g.id).replaceWith(c); cards.set(g.id, c); }}, "Discard");
+  const dayBtns = WEEK.map(d => el("button", {class: "day", disabled: ro, title: ro ? "" : "Raid day",
+    onclick: () => edit(s => { s.days = s.days.includes(d) ? s.days.filter(x => x !== d) : [...s.days, d].sort(); })}, DAY_SHORT[d]));
+
+  function refresh() {
+    const s = sch(), dirty = drafts.has(g.id);
+    dayBtns.forEach((b, i) => b.classList.toggle("on", s.days.includes(WEEK[i])));
+    chg.style.display = dirty ? "" : "none";
+    saveBtn.disabled = !dirty; discardBtn.disabled = !dirty;
+    // next raid dates
+    if (!s.days.length) nextBox.replaceChildren(el("span", {class: "small"}, "Pick the group's raid days to see the dates."));
+    else {
+      const {today, weeks} = upcoming(s.days);
+      const nextDate = weeks.flatMap(w => w.dates).find(d => d >= today);
+      nextBox.replaceChildren(...weeks.flatMap((w, i) => [
+        el("div", {class: "wk"}, `${i === 0 ? "This lockout" : i === 1 ? "Next lockout" : "Lockout"} · reset ${fmtDate(w.start)}`),
+        el("div", {}, w.dates.map((d, j) => el("span", {class: d < today ? "past" : +d === +nextDate ? "soon" : "",
+          title: +d === +nextDate ? "Next raid" : ""}, (j ? " · " : "") + fmtDate(d) + (s.time ? " " + s.time : ""))))]));
+    }
+    // pictures: click a slot to use it for events
+    imgGrid.replaceChildren(...s.images.map((u, i) => {
+      const slot = el("div", {class: "slot" + (s.image === i && u ? " sel" : ""), title: u ? (s.image === i ? "Used for events" : (ro ? "" : "Click to use this picture")) : "Empty slot",
+        onclick: () => { if (!ro && u) edit(x => { x.image = i; }); }}, el("span", {class: "n"}, String(i + 1)));
+      if (u) slot.append(el("img", {src: u, alt: "", loading: "lazy", referrerpolicy: "no-referrer",
+        onerror: e => { e.target.remove(); slot.classList.add("bad"); slot.append("can't load"); }}));
+      else slot.append(ro ? "" : "empty");
+      return slot;
+    }));
+    const pick = s.image != null ? s.images[s.image] : "";
+    preview.replaceChildren(pick ? el("div", {class: "preview"}, el("img", {src: pick, alt: "", referrerpolicy: "no-referrer"})) : "");
+  }
+
+  const s0 = sch();
+  const card = el("section", {class: "card"},
+    el("div", {class: "chead"}, el("span", {class: "ttl"}, g.name), el("span", {class: "small"}, leader ? "♛ " + leader : "no raid leader"),
+      el("span", {class: "spacer"}), chg),
+    el("div", {class: "sec"}, el("div", {class: "lbl"}, "Raid days"), el("div", {class: "days"}, dayBtns),
+      el("div", {class: "row", style: "margin-top:8px"}, el("span", {class: "small"}, "Start"),
+        el("input", {type: "time", value: s0.time, disabled: ro, oninput: e => edit(s => { s.time = e.target.value; })}),
+        el("span", {class: "small"}, "server time"))),
+    el("div", {class: "sec"}, el("div", {class: "lbl"}, "Next raids"), nextBox),
+    el("div", {class: "sec"}, el("div", {class: "lbl"}, "Event"),
+      el("div", {class: "row"}, el("input", {type: "text", maxlength: 80, placeholder: `Title (default: ${g.name})`, value: s0.title, disabled: ro,
+        oninput: e => edit(s => { s.title = e.target.value; })})),
+      el("div", {class: "row", style: "margin-top:6px"}, el("input", {type: "text", inputmode: "numeric", placeholder: "Discord channel ID", value: s0.channelId, disabled: ro,
+        title: "Discord: right-click the channel → Copy Channel ID (needs Developer Mode)",
+        oninput: e => edit(s => { s.channelId = e.target.value.trim(); })})),
+      el("div", {class: "small", style: "margin-top:4px"}, "Channel where this group's events and calendar are posted."),
+      el("div", {style: "margin-top:6px"}, el("textarea", {maxlength: 1000, placeholder: "Event description (optional)", value: s0.description, disabled: ro,
+        oninput: e => edit(s => { s.description = e.target.value; })}))),
+    el("div", {class: "sec"}, el("div", {class: "lbl"}, "Pictures", el("span", {style: "text-transform:none;letter-spacing:0"}, "· the highlighted one is used for events")),
+      imgGrid,
+      el("div", {class: "imgedit editonly"}, s0.images.map((u, i) => el("div", {class: "row"}, el("span", {}, String(i + 1)),
+        el("input", {type: "text", placeholder: "https://… picture link", value: u, oninput: e => edit(s => {
+          s.images[i] = e.target.value.trim();
+          if (s.images[i] && s.image == null) s.image = i;
+          if (!s.images[i] && s.image === i) { const f = s.images.findIndex(Boolean); s.image = f < 0 ? null : f; }
+        })}))),
+        el("div", {class: "small"}, "Use permanent links (e.g. Imgur, Wowhead). Discord attachment links expire after a day.")),
+      preview),
+    el("div", {class: "foot editonly"}, el("span", {class: "spacer"}), discardBtn, saveBtn));
+  refresh();
+  return card;
+}
+
+// ---------- start ----------
+window.addEventListener("beforeunload", e => { if (drafts.size) { e.preventDefault(); e.returnValue = ""; } });
+const app = initializeApp(firebaseConfig);
+db = initializeFirestore(app, {ignoreUndefinedProperties: true});
+ROSTER = doc(db, "rosters", "main");
+onSnapshot(ROSTER, snap => {
+  if (!snap.exists()) { $("#app").replaceChildren(el("div", {class: "msg"}, "The roster hasn't been created yet.")); return; }
+  S = snap.data().state; render();
+}, err => $("#app").replaceChildren(el("div", {class: "msg"}, "Could not load: " + err.message)));
+officerAccess(app, db).watch(ok => { officer = ok; cards.clear(); drafts.clear(); render(); });
+// local testing with sample data (no Firestore writes)
+window.schedulePreview = (state, asOfficer = true) => { S = state; officer = asOfficer; cards.clear(); render(); };
+</script>
+</body>
+</html>

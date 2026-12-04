@@ -21,8 +21,16 @@ python tools/officer_keys.py --sa <service-account.json> revoke "Name"
 New keys are appended to `officer-keys.txt` (git-ignored) for handing out.
 Needs Firebase Authentication with the **Anonymous** sign-in provider enabled.
 
+## Raid schedule
+`docs/schedule.html` (linked from the roster header): one card per group with its raid days, start time
+(server time), event title/description, Discord channel ID and 5 picture links (one marked as the event
+picture). Raid reset is Wednesday, so the page lists each group's raid dates for the current and next two
+lockouts (Wed–Tue). Officers edit it after unlocking; it is saved on the group as `schedule` in the roster
+document (op `setSchedule`), so it shares the roster's history and backups.
+
 ## Files
 - `docs/index.html` – the app (UI)
+- `docs/schedule.html` – per-group raid days, event picture and Discord channel
 - `docs/ops.js` – roster rules (assign, move, leaders, specs…); every change runs in a Firestore transaction
 - `docs/firebase-config.js` – Firebase web config (public by design)
 - `docs/seed.json` – starting roster, used only if the Firestore document doesn't exist yet

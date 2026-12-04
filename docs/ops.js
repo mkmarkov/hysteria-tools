@@ -92,6 +92,33 @@ function setBenchFlag(s, bench) {
   if (bench) s.bench = true; else delete s.bench;
 }
 
+// Raid schedule of a group. days: weekdays as JS numbers (0 = Sunday … 6 = Saturday); time: "HH:MM"
+// server time; images: 5 slots of https links (or ""), image: index of the one used for events;
+// channelId: the Discord channel the events / calendar go to.
+export const IMAGE_SLOTS = 5;
+function cleanSchedule(s) {
+  s = s || {};
+  const days = [...new Set((s.days || []).map(Number))].filter(d => Number.isInteger(d) && d >= 0 && d <= 6).sort();
+  const time = String(s.time || "").trim();
+  if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new OpError("Time must look like 20:00");
+  const images = [];
+  for (let i = 0; i < IMAGE_SLOTS; i++) {
+    const u = String((s.images || [])[i] || "").trim();
+    if (u && (!/^https:\/\/\S+$/.test(u) || u.length > 600)) throw new OpError(`Picture ${i + 1} must be an https:// link`);
+    images.push(u);
+  }
+  let image = s.image == null ? null : Number(s.image);
+  if (image != null && !(Number.isInteger(image) && image >= 0 && image < IMAGE_SLOTS && images[image])) image = null;
+  if (image == null) { const first = images.findIndex(Boolean); image = first < 0 ? null : first; }
+  const channelId = String(s.channelId || "").trim();
+  if (channelId && !/^\d{17,20}$/.test(channelId)) throw new OpError("Channel must be a Discord channel ID (17–20 digits)");
+  return {
+    days, time, images, image, channelId,
+    title: String(s.title || "").trim().slice(0, 80),
+    description: String(s.description || "").trim().slice(0, 1000),
+  };
+}
+
 export function applyOp(st, op) {
   switch (op.op) {
     case "addPlayer": {
@@ -211,6 +238,12 @@ export function applyOp(st, op) {
       // its players simply go back to the Players list
       const g = findGroup(st, op.gid);
       st.groups.splice(st.groups.indexOf(g), 1);
+      break;
+    }
+    case "setSchedule": {
+      // a group's raid schedule (schedule.html): its raid days, time, event images and Discord channel
+      const g = findGroup(st, op.gid);
+      g.schedule = cleanSchedule(op.schedule);
       break;
     }
     case "clearGroup": {
