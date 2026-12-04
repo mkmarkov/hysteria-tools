@@ -428,9 +428,21 @@ document.addEventListener("focusout", () => setTimeout(() => { if (pendingRender
 
 function render() {
   if (!S) return;
-  renderClassFilter();
-  renderBench();
-  renderGroups();
+  // Remember the page scroll first: rebuilding can shrink the page (on phones the player list sits above
+  // the groups) and the browser would clamp the window scroll before we read it. The list and group
+  // scrolls are kept inside renderBench/renderGroups; main's height is held while we swap.
+  const mainEl = document.querySelector("main"), box = $("#groups");
+  const pageX = window.scrollX, pageY = window.scrollY, boxX = box.scrollLeft;
+  if (mainEl) mainEl.style.minHeight = mainEl.offsetHeight + "px";
+  try {
+    renderClassFilter();
+    renderBench();
+    renderGroups();
+  } finally {
+    if (mainEl) mainEl.style.minHeight = "";
+  }
+  box.scrollLeft = boxX;
+  if (window.scrollX !== pageX || window.scrollY !== pageY) window.scrollTo(pageX, pageY);
 }
 
 function renderClassFilter() {
@@ -442,8 +454,7 @@ function renderClassFilter() {
 function dragData(e, obj) { e.dataTransfer.setData("text/plain", JSON.stringify(obj)); e.dataTransfer.effectAllowed = "move"; }
 
 function renderBench() {
-  const list = $("#benchList"), top = list.scrollTop; list.replaceChildren();
-  requestAnimationFrame(() => list.scrollTop = top);
+  const target = $("#benchList"), top = target.scrollTop, list = document.createElement("div"); // built off-screen, swapped in at the end
   const pl = placement(); const q = filt.q.toLowerCase();
   let shown = 0, total = 0;
   for (const cls of Object.keys(CLASSES)) {
@@ -482,6 +493,8 @@ function renderBench() {
     }
   }
   if (!shown) list.append(el("div", {class:"empty"}, total ? "No characters match these filters." : "No players yet."));
+  target.replaceChildren(...list.childNodes);
+  target.scrollTop = top;
   $("#benchCount").textContent = `${S.players.length} players · ${shown} shown`;
 }
 
@@ -526,7 +539,7 @@ function renderGroupToggles() {
 }
 
 function renderGroups() {
-  const box = $("#groups"), scroll = {}, pageY = window.scrollY;
+  const box = $("#groups"), scroll = {};
   renderGroupToggles();
   box.querySelectorAll(".col.grp").forEach(n => scroll[n.dataset.drop] = n.querySelector(".colbody").scrollTop);
   const visible = S.groups.filter(g => !isHidden(g));
@@ -535,7 +548,6 @@ function renderGroups() {
   box.replaceChildren(...(cols.length ? cols : [el("section", {class:"col allhidden"},
     el("div", {class:"empty"}, S.groups.length ? "All groups are hidden — use the Show buttons at the top." : "No groups yet — click + New group at the top."))]));
   cols.forEach((col, i) => col.querySelector(".colbody").scrollTop = scroll[visible[i].id] || 0);
-  if (window.scrollY !== pageY) window.scrollTo(0, pageY);
 }
 
 // Classic (level 60) raid buffs and debuffs and who provides them. "Class" = any spec of that class,
