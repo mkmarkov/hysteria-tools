@@ -146,7 +146,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 @media (min-width:2800px){
   main{grid-template-columns:380px minmax(0,1fr)}
   body.nobench main{grid-template-columns:minmax(0,1fr)}
-  #groups{grid-template-columns:repeat(auto-fit,minmax(300px,640px));justify-content:start}
+  #groups{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(300px,640px);justify-content:start;overflow-x:auto}
 }
 @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}#bench{position:static;height:auto}#bench .colbody{max-height:60vh}.col.grp{max-height:80vh}.logo{width:36px;height:36px}h1{font-size:16px}}
 </style>
