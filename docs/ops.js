@@ -96,9 +96,11 @@ function setBenchFlag(s, bench) {
 // server time; images: 5 slots of https links (or ""), image: index of the one used for events;
 // channelId: the Discord channel the events / calendar go to.
 export const IMAGE_SLOTS = 5;
+export const MAX_RAID_DAYS = 3;
 function cleanSchedule(s) {
   s = s || {};
   const days = [...new Set((s.days || []).map(Number))].filter(d => Number.isInteger(d) && d >= 0 && d <= 6).sort();
+  if (days.length > MAX_RAID_DAYS) throw new OpError(`At most ${MAX_RAID_DAYS} raid days a week`);
   const time = String(s.time || "").trim();
   if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new OpError("Time must look like 20:00");
   const images = [];

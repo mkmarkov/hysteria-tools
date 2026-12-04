@@ -56,6 +56,12 @@ main{padding:14px 16px;display:grid;grid-template-columns:repeat(auto-fill,minma
 textarea{width:100%;min-height:60px;resize:vertical}
 .foot{display:flex;gap:8px;align-items:center;padding:10px 14px;flex-wrap:wrap}
 .chg{font-size:11px;padding:0 6px;border-radius:4px;border:1px solid #3d5687;color:#8fb8ff}
+.raid{display:flex;gap:8px;align-items:center;min-height:26px}
+.raid .dn{font-size:11px;color:var(--muted);width:38px;flex:none}
+button.mini{padding:2px 8px;font-size:12px}
+.posted{font-size:12px;color:var(--ok);text-decoration:none}
+.err{font-size:12px;color:var(--danger);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill.off{color:var(--warn);border-color:#6b5230}
 .msg{grid-column:1/-1;max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2b1e1e;border:1px solid #6b2f2f;color:#ffd0cc;padding:8px 14px;border-radius:8px;display:none;z-index:50;max-width:90vw}
 #toast.info{background:#1e2b22;border-color:#2f6b40;color:#d4f5dc}
@@ -67,7 +73,8 @@ textarea{width:100%;min-height:60px;resize:vertical}
 <header>
   <h1>Hysteria · Raid schedule</h1>
   <span id="mode" class="pill">View only</span>
-  <span class="small">Raid reset: Wednesday · times are server time</span>
+  <span id="bot" class="pill editonly" style="display:none"></span>
+  <span class="small">Raid reset: Wednesday · times are in Raid-Helper's time zone (Bulgaria)</span>
   <span class="spacer"></span>
   <a href="./" class="small">← Raid roster</a>
 </header>
@@ -79,11 +86,13 @@ textarea{width:100%;min-height:60px;resize:vertical}
 // Discord channel its events / calendar go to. Stored on the group in the roster (rosters/main, op
 // "setSchedule" in ops.js), so it has the same officer-only editing, transactions and backups as the roster.
 // Everyone can view; officers edit after unlocking with their key (officer.js).
+// "Create event" asks the Discord bot (hysteria-bot, raidevents.py) through requests/{id}; the bot posts the
+// Raid-Helper event from the saved schedule and records it in raidEvents/{gid}_{date}, shown here as "Posted".
 import { firebaseConfig } from "./firebase-config.js";
-import { applyOp, OpError, IMAGE_SLOTS } from "./ops.js";
+import { applyOp, OpError, IMAGE_SLOTS, MAX_RAID_DAYS } from "./ops.js";
 import { officerAccess } from "./officer.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { initializeFirestore, doc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, doc, collection, addDoc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -111,6 +120,7 @@ const WEEK = [3, 4, 5, 6, 0, 1, 2]; // day chips in lockout order
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const dateKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const fmtDate = d => d.toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short"});
 function lockoutStart(today) { return addDays(today, -((today.getDay() - RESET_DAY + 7) % 7)); }
 // raid dates of the current lockout and the next ones
@@ -125,7 +135,12 @@ function upcoming(days, weeks = 3) {
 }
 
 // ---------- state ----------
-let S = null, officer = false, db = null, ROSTER = null;
+let S = null, officer = false, db = null, ROSTER = null, access = null;
+const EVENTS = new Map();  // "gid_YYYY-MM-DD" -> raidEvents doc (events the bot created)
+const REQS = new Map();    // "gid_YYYY-MM-DD" -> {status, error} of this browser's create requests
+let botSeen = null, stopBot = null;  // the bot's last heartbeat (ms), from botconfig/status (officers only)
+const BOT_STALE = 12 * 60e3;         // the bot writes a heartbeat every 5 minutes
+const botOnline = () => botSeen != null && Date.now() - botSeen < BOT_STALE;
 const drafts = new Map();  // gid -> edited schedule (only while a card has unsaved changes)
 const cards = new Map();   // gid -> card element
 const BLANK = () => ({days: [], time: "", images: Array(IMAGE_SLOTS).fill(""), image: null, channelId: "", title: "", description: ""});
@@ -148,6 +163,46 @@ async function op(body) {
     toast(e instanceof OpError ? e.message : "Could not save: " + (e.message || e));
     return false;
   }
+}
+
+// ---------- events ----------
+async function createEvent(g, date) {
+  const id = g.id + "_" + date;
+  if (!officer) return;
+  REQS.set(id, {status: "new"}); refreshAll();
+  const fail = msg => { REQS.set(id, {status: "error", error: msg}); refreshAll(); toast("Event not created: " + msg); };
+  try {
+    const ref = await addDoc(collection(db, "requests"),
+      {type: "create_event", gid: g.id, date, status: "new", createdAt: Date.now() / 1000, uid: access.uid()});
+    const stop = onSnapshot(ref, snap => {
+      const r = snap.data(); if (!r) return;
+      if (r.status === "error") { stop(); fail(r.error || "the bot reported an error"); return; }
+      REQS.set(id, {status: r.status});
+      if (r.status === "done") { stop(); toast(r.result?.existing ? "That event already exists" : `Event posted for ${g.name}`, true); }
+      refreshAll();
+    }, err => fail(err.message));
+  } catch (e) {
+    fail(e.code === "permission-denied" ? "not allowed (are the latest Firestore rules published?)" : (e.message || String(e)));
+  }
+}
+function eventCell(g, s, d, past, dirty) {
+  const id = g.id + "_" + dateKey(d), ev = EVENTS.get(id), rq = REQS.get(id);
+  if (ev) return el("a", {class: "posted", href: ev.url, target: "_blank", rel: "noopener", title: "Open the event in Discord"}, "✓ Posted");
+  if (rq && (rq.status === "new" || rq.status === "working"))
+    return el("span", {class: "small"}, botOnline() ? "Creating…" : "Queued · the bot is offline");
+  if (past || !officer) return "";
+  const why = dirty ? "Save the schedule first" : !s.channelId ? "Set the Discord channel first" : !s.time ? "Set the start time first" : "";
+  const btn = el("button", {class: "mini", disabled: !!why, title: why || "Post this raid's Raid-Helper event in the group's channel",
+    onclick: () => createEvent(g, dateKey(d))}, "Create event");
+  return rq?.status === "error" ? el("span", {class: "row", style: "gap:6px"}, el("span", {class: "err", title: rq.error}, "⚠ " + rq.error), btn) : btn;
+}
+function refreshAll() {
+  for (const c of cards.values()) c.refresh?.();
+  const b = $("#bot");
+  b.style.display = officer && botSeen !== undefined ? "" : "none";
+  b.textContent = botOnline() ? "Bot online" : "Bot offline";
+  b.className = "pill editonly" + (botOnline() ? " edit" : " off");
+  b.title = botOnline() ? "The Discord bot creates events within a few seconds" : "Events you create wait until the Discord bot runs again";
 }
 
 // ---------- rendering ----------
@@ -186,7 +241,10 @@ function buildCard(g) {
   }}, "Save");
   const discardBtn = el("button", {onclick: () => { drafts.delete(g.id); const c = buildCard(g); cards.get(g.id).replaceWith(c); cards.set(g.id, c); }}, "Discard");
   const dayBtns = WEEK.map(d => el("button", {class: "day", disabled: ro, title: ro ? "" : "Raid day",
-    onclick: () => edit(s => { s.days = s.days.includes(d) ? s.days.filter(x => x !== d) : [...s.days, d].sort(); })}, DAY_SHORT[d]));
+    onclick: () => {
+      if (!sch().days.includes(d) && sch().days.length >= MAX_RAID_DAYS) { toast(`At most ${MAX_RAID_DAYS} raid days a week`); return; }
+      edit(s => { s.days = s.days.includes(d) ? s.days.filter(x => x !== d) : [...s.days, d].sort(); });
+    }}, DAY_SHORT[d]));
 
   function refresh() {
     const s = sch(), dirty = drafts.has(g.id);
@@ -200,8 +258,10 @@ function buildCard(g) {
       const nextDate = weeks.flatMap(w => w.dates).find(d => d >= today);
       nextBox.replaceChildren(...weeks.flatMap((w, i) => [
         el("div", {class: "wk"}, `${i === 0 ? "This lockout" : i === 1 ? "Next lockout" : "Lockout"} · reset ${fmtDate(w.start)}`),
-        el("div", {}, w.dates.map((d, j) => el("span", {class: d < today ? "past" : +d === +nextDate ? "soon" : "",
-          title: +d === +nextDate ? "Next raid" : ""}, (j ? " · " : "") + fmtDate(d) + (s.time ? " " + s.time : ""))))]));
+        ...w.dates.map((d, j) => el("div", {class: "raid"}, el("span", {class: "dn"}, `Day ${j + 1}`),
+          el("span", {class: d < today ? "past" : +d === +nextDate ? "soon" : "", title: +d === +nextDate ? "Next raid" : ""},
+            fmtDate(d) + (s.time ? " " + s.time : "")),
+          el("span", {class: "spacer"}), eventCell(g, s, d, d < today, dirty)))]));
     }
     // pictures: click a slot to use it for events
     imgGrid.replaceChildren(...s.images.map((u, i) => {
@@ -223,7 +283,7 @@ function buildCard(g) {
     el("div", {class: "sec"}, el("div", {class: "lbl"}, "Raid days"), el("div", {class: "days"}, dayBtns),
       el("div", {class: "row", style: "margin-top:8px"}, el("span", {class: "small"}, "Start"),
         el("input", {type: "time", value: s0.time, disabled: ro, oninput: e => edit(s => { s.time = e.target.value; })}),
-        el("span", {class: "small"}, "server time"))),
+        el("span", {class: "small"}, "Raid-Helper time"))),
     el("div", {class: "sec"}, el("div", {class: "lbl"}, "Next raids"), nextBox),
     el("div", {class: "sec"}, el("div", {class: "lbl"}, "Event"),
       el("div", {class: "row"}, el("input", {type: "text", maxlength: 80, placeholder: `Title (default: ${g.name})`, value: s0.title, disabled: ro,
@@ -245,6 +305,7 @@ function buildCard(g) {
         el("div", {class: "small"}, "Use permanent links (e.g. Imgur, Wowhead). Discord attachment links expire after a day.")),
       preview),
     el("div", {class: "foot editonly"}, el("span", {class: "spacer"}), discardBtn, saveBtn));
+  card.refresh = refresh;
   refresh();
   return card;
 }
@@ -258,9 +319,26 @@ onSnapshot(ROSTER, snap => {
   if (!snap.exists()) { $("#app").replaceChildren(el("div", {class: "msg"}, "The roster hasn't been created yet.")); return; }
   S = snap.data().state; render();
 }, err => $("#app").replaceChildren(el("div", {class: "msg"}, "Could not load: " + err.message)));
-officerAccess(app, db).watch(ok => { officer = ok; cards.clear(); drafts.clear(); render(); });
+// events the bot created (public): "✓ Posted" links
+onSnapshot(collection(db, "raidEvents"), snap => {
+  EVENTS.clear(); snap.forEach(d => EVENTS.set(d.id, d.data())); refreshAll();
+}, () => {});
+access = officerAccess(app, db);
+access.watch(ok => {
+  officer = ok; cards.clear(); drafts.clear(); render();
+  if (stopBot) { stopBot(); stopBot = null; }
+  botSeen = undefined;
+  if (ok) stopBot = onSnapshot(doc(db, "botconfig", "status"), snap => { botSeen = snap.data()?.seenAt ?? null; refreshAll(); }, () => {});
+  refreshAll();
+});
+setInterval(refreshAll, 60e3);   // the bot's online state ages
 // local testing with sample data (no Firestore writes)
-window.schedulePreview = (state, asOfficer = true) => { S = state; officer = asOfficer; cards.clear(); render(); };
+window.schedulePreview = (state, asOfficer = true, events = {}, reqs = {}, seen = Date.now()) => {
+  S = state; officer = asOfficer; botSeen = seen; cards.clear();
+  EVENTS.clear(); for (const [k, v] of Object.entries(events)) EVENTS.set(k, v);
+  REQS.clear(); for (const [k, v] of Object.entries(reqs)) REQS.set(k, v);
+  render(); refreshAll();
+};
 </script>
 </body>
 </html>

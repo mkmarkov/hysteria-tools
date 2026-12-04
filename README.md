@@ -28,6 +28,12 @@ picture). Raid reset is Wednesday, so the page lists each group's raid dates for
 lockouts (Wed–Tue). Officers edit it after unlocking; it is saved on the group as `schedule` in the roster
 document (op `setSchedule`), so it shares the roster's history and backups.
 
+Each raid date (Day 1/2/3 of a lockout, at most 3 raid days) has a **Create event** button for officers. It writes a
+`requests/{id}` document `{type: "create_event", gid, date}`; the Discord bot (hysteria-bot, `raidevents.py`) posts the
+Raid-Helper event in the group's channel using the group's *saved* schedule, and records it in `raidEvents/{gid}_{date}`,
+which the page shows as "✓ Posted" (one event per group and date). The bot needs `RAIDHELPER_API_KEY` in its `.env` and
+must be running; requests made while it is offline wait for it.
+
 ## Files
 - `docs/index.html` – the app (UI)
 - `docs/schedule.html` – per-group raid days, event picture and Discord channel

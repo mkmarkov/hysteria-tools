@@ -17,6 +17,8 @@ export function officerAccess(app, db) {
     try { return (await getDoc(sessionRef(u))).exists(); } catch (e) { return false; }
   };
   return {
+    // the signed-in browser's id (requests the bot runs are tagged with it), or null
+    uid() { return auth.currentUser ? auth.currentUser.uid : null; },
     // cb(true|false) now and whenever the sign-in changes
     watch(cb) { onAuthStateChanged(auth, async u => cb(await check(u))); },
     // throws {code:"wrong-key"} for an unknown key, {code:"not-set-up"} if Anonymous sign-in is off
