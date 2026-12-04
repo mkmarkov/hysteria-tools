@@ -29,7 +29,7 @@ button.icon{padding:2px 6px;line-height:1;background:transparent;border-color:tr
 button.icon:hover{color:var(--text);border-color:var(--line)}
 select,input[type=text],input[type=password],input[type=number]{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
-.logo{height:56px;width:56px;border-radius:8px;flex:none;display:block}
+.logo{height:42px;width:42px;border-radius:8px;flex:none;display:block}
 h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
 .spacer{flex:1}
 .status{color:var(--muted);font-size:12px}
@@ -90,6 +90,8 @@ body.nobench #bench{display:none}
   .ch:hover .acts,.slot:hover .acts,.ch:focus-within .acts,.slot:focus-within .acts,.grphead:hover .acts,.grphead:focus-within .acts{display:flex}
   .grphead .acts{background:var(--panel);box-shadow:-10px 0 8px var(--panel)}
   .slot.isleader .acts{background:#2a2414;box-shadow:-10px 0 8px #2a2414}
+  /* the overlay can be narrower than the count text (view-only has fewer icons): hide the count while it shows */
+  .grphead:hover .gcount,.grphead:focus-within .gcount{visibility:hidden}
 }
 /* A native <select> laid invisibly over icons/buttons: click the icons to pick class/spec, or + to add to a group */
 .pick{position:relative;display:inline-flex;align-items:center;gap:3px;flex:none;border-radius:4px;cursor:pointer}
@@ -147,8 +149,43 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   main{grid-template-columns:380px minmax(0,1fr)}
   body.nobench main{grid-template-columns:minmax(0,1fr)}
   #groups{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(300px,640px);justify-content:start;overflow-x:auto}
+  h1{font-size:24px}
+  .logo{width:48px;height:48px}
+  header .chipbtn,header .mode,header .small,header a{font-size:14px}
+  header .chipbtn{padding:4px 11px}
+  .grphead .acts button.icon{font-size:17px;padding:3px 7px}
+  .grphead .acts svg{width:16px;height:16px}
+  .col.grp .colbody{font-size:15px}
 }
 @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}#bench{position:static;height:auto}#bench .colbody{max-height:60vh}.col.grp{max-height:80vh}.logo{width:36px;height:36px}h1{font-size:16px}}
+/* MOBILE VIEW (phones): one section at a time, picked from a chip bar. Self-contained: remove this block,
+   the #mbar element and the "mobile view" script section to go back to the stacked layout. */
+#mbar{display:none}
+@media (max-width:900px){
+  header{padding:8px 12px;gap:8px}
+  header>.grouptoggles>.small,#groupToggles,#benchToggle{display:none}
+  #mbar{display:flex;gap:6px;overflow-x:auto;padding:8px 12px;position:sticky;top:var(--hdr,56px);z-index:4;background:#12151b;border-bottom:1px solid var(--line);scrollbar-width:none}
+  #mbar::-webkit-scrollbar{display:none}
+  #mbar:empty{display:none}
+  #mbar button{flex:none;border-radius:999px;font-size:13px;padding:5px 12px;white-space:nowrap}
+  #mbar button span{display:block;max-width:16ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #mbar button.hid{opacity:.5;text-decoration:line-through}
+  #mbar button.on{background:#2a3b5c;border-color:#3d5687}
+  main{padding:8px}
+  #groups .col.grp{display:none}
+  #groups .col.grp.mshow,body[data-mview=all] #groups .col.grp{display:flex}
+  body[data-mview^="g:"] #bench,body[data-mview=players] #groups{display:none}
+  body[data-mview=players] #bench,body[data-mview=all] #bench{display:flex}
+  body[data-mview^="g:"] .col.grp,body[data-mview=players] #bench .colbody{max-height:none}
+  .col.grp .colbody,.benchzone{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px 6px;align-content:start}
+  .col.grp .colbody>:not(.slot),.benchzone>:not(.slot){grid-column:1/-1}
+  body:not(.ro) .col.grp .colbody,body:not(.ro) .benchzone{grid-template-columns:minmax(0,1fr)}
+  .benchzone{padding:2px 2px 6px}
+  .col.grp .slot{min-width:0;padding:2px 4px;gap:4px;font-size:13px}
+  .col.grp .slot .ico{width:16px;height:16px}
+  .col.grp .slot .ico.cls{width:17px;height:17px}
+  .col.grp .rolehead{margin:6px 2px 1px}
+}
 </style>
 </head>
 <body class="ro">
@@ -164,6 +201,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <span class="grouptoggles"><span class="small">Show:</span><span id="groupToggles" class="grouptoggles"></span>
     <button id="addGroupBtn" class="chipbtn editonly" title="Create a new group for everyone">+ New group</button></span>
 </header>
+<nav id="mbar" aria-label="Choose what to show"></nav>
 <main id="main">
   <section class="col" id="bench" data-drop="bench">
     <div class="colhead">
@@ -438,6 +476,7 @@ function render() {
     renderClassFilter();
     renderBench();
     renderGroups();
+    mobileSync();
   } finally {
     if (mainEl) mainEl.style.minHeight = "";
   }
@@ -546,7 +585,7 @@ function renderGroups() {
   const cols = visible.map(renderGroup);
   // swap everything at once so the page never shrinks in between (that would jump the scroll to the top)
   box.replaceChildren(...(cols.length ? cols : [el("section", {class:"col allhidden"},
-    el("div", {class:"empty"}, S.groups.length ? "All groups are hidden — use the Show buttons at the top." : "No groups yet — click + New group at the top."))]));
+    el("div", {class:"empty"}, S.groups.length ? (mq.matches ? "All groups are hidden — tap a dimmed group chip above to show it." : "All groups are hidden — use the Show buttons at the top.") : "No groups yet — click + New group at the top."))]));
   cols.forEach((col, i) => col.querySelector(".colbody").scrollTop = scroll[visible[i].id] || 0);
 }
 
@@ -880,7 +919,64 @@ document.querySelectorAll("[data-kind]").forEach(b => b.onclick = () => {
   renderBench();
 });
 
+// ---------- mobile view (phones, <=900px): chip bar picks one group / Players / All; CSS does the hiding ----------
+const mq = matchMedia("(max-width:900px)");
+const MV_KEY = "hy_mobileView";
+let mview = "";
+try { mview = localStorage.getItem(MV_KEY) || ""; } catch (e) {}
+const visibleGroups = () => S.groups.filter(g => !isHidden(g));
+function resolveView() {
+  const vis = visibleGroups();
+  if (mview === "players" || mview === "all") return mview;
+  if (vis.some(g => "g:" + g.id === mview)) return mview;
+  return vis.length ? "g:" + vis[0].id : "all";
+}
+function setView(v) {
+  mview = v;
+  try { localStorage.setItem(MV_KEY, v); } catch (e) {}
+  mobileSync(true);
+  window.scrollTo(0, 0);
+}
+function mobileSync(center) {
+  const bar = $("#mbar");
+  if (!S || !mq.matches) { document.body.removeAttribute("data-mview"); bar.replaceChildren(); return; }
+  const vis = visibleGroups(), cur = resolveView(), x = bar.scrollLeft;
+  document.body.dataset.mview = cur;
+  const chip = (v, label, onTap) => el("button", {class:"chipbtn" + (v === cur ? " on" : ""), onclick: onTap || (() => setView(v))}, label);
+  const gchip = (g, hid) => {
+    const n = g.slots.filter(s => !s.bench && player(s.pid) && charOf(player(s.pid), s.cid)).length;
+    const b = chip("g:" + g.id, el("span", {title:g.name}, `${g.name} ${n}/${g.size}`), hid ? () => { toggleGroup(g); setView("g:" + g.id); } : null);
+    if (hid) { b.classList.add("hid"); b.title = "Hidden group: tap to show it"; }
+    return b;
+  };
+  bar.replaceChildren(...S.groups.map(g => gchip(g, isHidden(g))), chip("players", "Players"), chip("all", "All"));
+  bar.scrollLeft = x;
+  if (center === true) { const on = bar.querySelector(".on"); if (on) bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2; }
+  vis.forEach(g => { const c = $(`.col.grp[data-drop="${g.id}"]`); if (c) c.classList.toggle("mshow", "g:" + g.id === cur); });
+}
+const mqChange = () => mobileSync(true);
+mq.addEventListener ? mq.addEventListener("change", mqChange) : mq.addListener(mqChange);
+// swipe left/right on a group card = previous / next group (ignores vertical scrolls and touches on controls)
+let sw = null;
+$("#groups").addEventListener("touchstart", e => {
+  const t = e.touches[0];
+  sw = e.touches.length === 1 && !e.target.closest("input,select,textarea,button,a,details") ? {x:t.clientX, y:t.clientY} : null;
+}, {passive:true});
+$("#groups").addEventListener("touchend", e => {
+  const cur = document.body.dataset.mview || "";
+  if (!sw || !mq.matches || !cur.startsWith("g:")) return;
+  if ((window.visualViewport && visualViewport.scale > 1.01) || String(getSelection())) { sw = null; return; }
+  const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+  sw = null;
+  if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2) return;
+  const ids = visibleGroups().map(g => "g:" + g.id), i = ids.indexOf(cur) + (dx < 0 ? 1 : -1);
+  if (i >= 0 && i < ids.length) setView(ids[i]);
+}, {passive:true});
+$("#groups").addEventListener("touchcancel", () => sw = null, {passive:true});
+$("#groups").addEventListener("dragstart", () => sw = null);
+
 // ---------- boot ----------
+
 startSync();
 startAuth();
 </script>
