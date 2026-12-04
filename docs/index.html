@@ -176,12 +176,18 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   header{flex-wrap:nowrap}
   h1{flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .status{flex:none}
-  #mbar{display:block;position:sticky;top:var(--hdr,56px);z-index:4;background:#12151b;border-bottom:1px solid var(--line)}
+  #mbar{display:block;position:sticky;top:var(--hdr,56px);z-index:4;background:#12151b;border-bottom:1px solid var(--line);padding:6px 8px}
   body:not([data-mview]) #mbar{display:none}
-  #mbtn{display:flex;align-items:center;gap:8px;width:100%;border:0;border-radius:0;background:transparent;padding:10px 12px;font-size:14px;text-align:left;position:relative;z-index:1}
+  #mbtn{display:flex;align-items:center;gap:8px;width:100%;border:1px solid #343b49;border-radius:10px;background:#1c212b;padding:6px 6px 6px 12px;font-size:14px;text-align:left;position:relative;z-index:1;transition:background .12s,transform .08s;-webkit-tap-highlight-color:transparent}
+  #mbtn:active{background:#262d3a;transform:scale(.985)}
   #mbtn .mlab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #mbtn .mcar{transition:transform .15s}
-  body.mopen #mbtn .mcar{transform:rotate(180deg)}
+  #mbtn .mpill{flex:none;display:inline-flex;align-items:center;gap:6px;padding:5px 10px 5px 12px;border-radius:999px;border:1px solid #5b4b23;background:rgba(232,196,106,.14);color:var(--gold);font-weight:600;font-size:13px}
+  #mbtn .mpt::before{content:"Menu"}
+  body.mopen #mbtn .mpt::before{content:"Close"}
+  #mbtn .mcar{display:block;width:9px;height:9px;border:solid var(--gold);border-width:0 2.5px 2.5px 0;transform:translateY(-2px) rotate(45deg);transition:transform .18s}
+  body.mopen #mbtn .mcar{transform:translateY(2px) rotate(225deg)}
+  #mbtn.pulse .mpill{animation:mpulse 1.2s ease-out 3}
+  @keyframes mpulse{0%{box-shadow:0 0 0 0 rgba(232,196,106,.55)}100%{box-shadow:0 0 0 10px rgba(232,196,106,0)}}
   #mpanel{display:none;position:absolute;left:0;right:0;top:100%;z-index:1;max-height:calc(100vh - var(--hdr,56px) - 60px);max-height:calc(100dvh - var(--hdr,56px) - 60px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;background:#12151b;border-bottom:1px solid var(--line);padding:4px 12px 12px;box-shadow:0 12px 24px rgba(0,0,0,.5)}
   body.mopen #mpanel{display:block}
   body.mopen #mbar::before{content:"";position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:0;cursor:pointer}
@@ -227,7 +233,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
     <button id="addGroupBtn" class="chipbtn editonly" title="Create a new group for everyone">+ New group</button></span>
 </header>
 <nav id="mbar" aria-label="Choose what to show">
-  <button id="mbtn" aria-expanded="false" aria-controls="mpanel"><span class="mlab"></span><span class="mcar">▾</span></button>
+  <button id="mbtn" aria-expanded="false" aria-controls="mpanel"><span class="mlab"></span><span class="mpill"><span class="mpt"></span><i class="mcar"></i></span></button>
   <div id="mpanel">
     <div class="mhd"><span>View</span><button id="mclose">✕ Close</button></div>
     <div id="mview"></div>
@@ -1008,7 +1014,8 @@ function mobileSync(center) {
   $("#mbtn .mlab").textContent = "☰  " + (cg ? `${cg.name} · ${count(cg)}/${cg.size}` : cur === "players" ? "Players" : "All groups");
   vis.forEach(g => { const c = $(`.col.grp[data-drop="${g.id}"]`); if (c) c.classList.toggle("mshow", "g:" + g.id === cur); });
 }
-$("#mbtn").addEventListener("click", () => setPanel(!document.body.classList.contains("mopen")));
+try { if (!localStorage.getItem("mbtnSeen")) { $("#mbtn").classList.add("pulse"); localStorage.setItem("mbtnSeen", "1"); } } catch (e) {}
+$("#mbtn").addEventListener("click", () => { $("#mbtn").classList.remove("pulse"); setPanel(!document.body.classList.contains("mopen")); });
 $("#mclose").addEventListener("click", () => setPanel(false));
 $("#mbar").addEventListener("click", e => { if (e.target === e.currentTarget) setPanel(false); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) setPanel(false); });
