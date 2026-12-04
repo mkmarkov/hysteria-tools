@@ -71,6 +71,27 @@ body.nobench #bench{display:none}
 .badge.alt{color:#c9a6ff;border-color:#4b3a6b}
 .badge.where{color:var(--gold);border-color:#5b4b23;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .badge.warn{color:#ffb35c;border-color:#6b4a23}
+/* level (below 60, from the latest guild sync) and guild rank */
+.lvl{font-size:10px;font-weight:700;line-height:14px;min-width:18px;height:16px;padding:0 3px;border-radius:8px;text-align:center;flex:none;color:#ffd9a0;background:#3a2c14;border:1px solid #6b4a23}
+.rank{font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid var(--line);color:var(--muted);flex:none;max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank.r-lead{color:var(--gold);border-color:#5b4b23}.rank.r-raider{color:var(--ok);border-color:#2f6b40}
+.rank.r-trial{color:#8fb8ff;border-color:#2f4d7a}.rank.r-alt{color:#c9a6ff;border-color:#4b3a6b}
+.ch .spacer{flex:1 1 0;min-width:0}
+.role.none{background:transparent;border:1px solid var(--line)}
+.person{display:flex;align-items:center;gap:6px;margin:10px 4px 2px;font-weight:600;font-size:13px;min-width:0}
+.person .pname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ch.sub{margin-left:12px}
+.viewtabs .chipbtn{flex:1}
+#guildInfo,#flagInfo{margin-top:6px}
+#flagInfo{color:#ffb35c}
+.slot.flag .name{font-style:italic}
+.slot.flag{border-color:#6b4a23;border-style:dashed}
+.slot.linkdrop{outline:2px solid var(--gold);outline-offset:-2px}
+.linklist{max-height:50vh;overflow-y:auto;margin-top:8px;display:flex;flex-direction:column;gap:2px}
+.linklist button{display:flex;align-items:center;gap:6px;text-align:left;background:transparent;border-color:transparent}
+.linklist button:hover:not([disabled]){background:var(--panel2);border-color:var(--line)}
+.linklist button[disabled]{opacity:.45;cursor:default}
+.linklist .who{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:12px;text-align:right}
 .ico{width:18px;height:18px;border-radius:3px;flex:none;border:1px solid #000;box-shadow:0 0 0 1px #3a3f4b}
 .ico.cls{width:20px;height:20px;border-radius:50%}
 .specicons{display:flex;gap:2px;flex:none}
@@ -245,40 +266,36 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 <main id="main">
   <section class="col" id="bench" data-drop="bench">
     <div class="colhead">
-      <div class="row"><span class="ttl">Players</span><span id="benchCount" class="small"></span><span class="spacer"></span><button id="addPlayerBtn" class="primary editonly">+ Add player</button></div>
+      <div class="row"><span class="ttl">Players</span><span id="benchCount" class="small"></span></div>
+      <div class="filters viewtabs">
+        <button class="chipbtn" data-view="chars" title="Every in-game character with its guild rank">Guild characters</button>
+        <button class="chipbtn" data-view="discord" title="Discord members with all their characters (alts included). Characters not matched to a Discord name are only in Guild characters.">Discord names</button>
+      </div>
       <div class="filters">
-        <input type="text" id="search" placeholder="Search name…">
+        <input type="text" id="search" placeholder="Search character or Discord…">
         <select id="clsFilter"><option value="">All classes</option></select>
       </div>
       <div class="filters">
-        <button class="chipbtn on" data-kind="all">All</button>
-        <button class="chipbtn" data-kind="main">Mains</button>
-        <button class="chipbtn" data-kind="alt">Alts</button>
+        <label class="small"><input type="checkbox" id="only60"> Level 60 only</label>
         <span class="spacer"></span>
         <label class="small"><input type="checkbox" id="hidePlaced" checked> Hide placed</label>
       </div>
+      <div id="guildInfo" class="small"></div>
+      <div id="flagInfo" class="small editonly"></div>
     </div>
     <div class="colbody" id="benchList"></div>
   </section>
   <div id="groups"></div>
 </main>
 
-<dialog id="playerDlg">
-  <form method="dialog" id="playerForm">
-    <div class="dlg">
-      <h2 id="playerDlgTitle">Player</h2>
-      <div class="field"><label for="pName">Name</label><input type="text" id="pName" maxlength="40" required></div>
-      <div class="field"><label for="pNote">Note (optional)</label><input type="text" id="pNote" maxlength="200" placeholder="e.g. officer, raid times, gear notes"></div>
-      <div class="field"><label>Classes &amp; specs <span class="small">(first selected spec = default)</span></label><div id="pChars"></div>
-        <button type="button" id="addCharBtn">+ Add class</button></div>
-    </div>
-    <div class="dlgfoot">
-      <button type="button" id="deletePlayerBtn" class="danger">Delete player</button>
-      <span class="spacer"></span>
-      <button type="button" id="cancelPlayerBtn">Cancel</button>
-      <button type="submit" class="primary">Save</button>
-    </div>
-  </form>
+<dialog id="linkDlg">
+  <div class="dlg">
+    <h2 id="linkTitle">Link to a guild character</h2>
+    <p id="linkInfo" class="small" style="margin:0 0 10px"></p>
+    <input type="text" id="linkSearch" placeholder="Search character or Discord name…" style="width:100%">
+    <div id="linkList" class="linklist"></div>
+  </div>
+  <div class="dlgfoot"><button type="button" id="linkCancel">Cancel</button></div>
 </dialog>
 
 <dialog id="unlockDlg">
@@ -307,7 +324,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 
 <script type="module">
 import { firebaseConfig } from "./firebase-config.js";
-import { applyOp, OpError, CLASSES } from "./ops.js";
+import { applyOp, OpError, CLASSES, SCHEMA, slotName, isCurrentState } from "./ops.js?v=2";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { initializeFirestore, doc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { officerAccess } from "./officer.js";
@@ -347,7 +364,10 @@ const classIcon = cls => icon(cls === "Unknown" ? "inv_misc_questionmark" : "cla
 const specIcon = (cls, spec) => SPEC_ICON[cls] && SPEC_ICON[cls][spec] ? icon(SPEC_ICON[cls][spec], `${spec} ${cls}`) : null;
 
 let S = null, VERSION = null, pendingRender = false;
-let filt = {q:"", cls:"", kind:"all", hidePlaced:true};
+const pref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
+const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+let filt = {q:"", cls:"", only60: pref("only60", "") === "1", hidePlaced:true};
+let pview = pref("playersView", "chars") === "discord" ? "discord" : "chars"; // Players list: guild characters or Discord names
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs={}, ...kids) => {
@@ -372,8 +392,9 @@ function toast(msg, info) {
 // applyOp() inside a transaction, so simultaneous edits never overwrite each other; onSnapshot
 // pushes each change to every open page instantly. The previous 50 versions are kept in
 // rosters/main/backups/{0..49}.
+// Every write carries schema: SCHEMA (see ops.js); the rules refuse other formats.
 const BACKUPS = 50;
-let db = null, ROSTER = null;
+let db = null, ROSTER = null, LOCAL = false, unsubs = [];
 function startSync() {
   if (!firebaseConfig || !firebaseConfig.projectId) {
     $("#statustxt").textContent = "Not configured – fill in firebase-config.js";
@@ -382,7 +403,7 @@ function startSync() {
   }
   db = initializeFirestore(firebaseApp(), {ignoreUndefinedProperties: true});
   ROSTER = doc(db, "rosters", "main");
-  onSnapshot(ROSTER, {includeMetadataChanges: true}, snap => {
+  unsubs.push(onSnapshot(ROSTER, {includeMetadataChanges: true}, snap => {
     if (!snap.exists()) {
       // Only seed when the server (not the local cache) says the roster doesn't exist yet
       if (!snap.metadata.fromCache) seedIfEmpty();
@@ -391,31 +412,45 @@ function startSync() {
     const d = snap.data();
     if (d.version !== VERSION || !S) accept(d);
     setOnline(!snap.metadata.fromCache);
-  }, err => { setOnline(false); toast("Live sync failed: " + err.message); });
+  }, err => { setOnline(false); toast("Live sync failed: " + err.message); }));
+  // the guild's characters, published by tools/publish_guild.py after each guild sync
+  unsubs.push(onSnapshot(doc(db, "guild", "roster"), snap => {
+    G = indexGuild(snap.exists() ? snap.data() : {});
+    requestRender();
+  }, err => { G = indexGuild({}); G.error = err.code || err.message; requestRender(); }));
 }
 async function seedIfEmpty() {
   if (!canEdit()) return; // only an unlocked officer page may create the roster
   try {
-    const seed = await (await fetch("seed.json", {cache:"no-store"})).json();
     await runTransaction(db, async tx => {
       if ((await tx.get(ROSTER)).exists()) return;
-      tx.set(ROSTER, {version: 1, state: seed.state, updatedAt: serverTimestamp()});
+      tx.set(ROSTER, {version: 1, schema: SCHEMA, state: {nextId: 0, groups: [], specs: {}}, updatedAt: serverTimestamp()});
     });
   } catch (e) { toast("Could not create the roster: " + e.message); }
 }
 // Replace the whole roster (maintenance: importing a snapshot). Old version goes to backups.
 async function importState(state) {
   if (!canEdit()) throw new Error("Unlock editing with the officer key first");
+  if (!isCurrentState(state)) throw new Error("That state is in the old format (before guild characters). Convert it first: "
+    + "python tools/migrate_roster.py --input <backup file> --out converted.json, then import converted.json's state.");
   await runTransaction(db, async tx => {
     const cur = (await tx.get(ROSTER)).data();
-    tx.set(ROSTER, {version: cur.version + 1, state, updatedAt: serverTimestamp()});
-    tx.set(doc(db, "rosters", "main", "backups", String(cur.version % BACKUPS)), {version: cur.version, state: cur.state, savedAt: serverTimestamp()});
+    tx.set(ROSTER, {version: cur.version + 1, schema: SCHEMA, state, updatedAt: serverTimestamp()});
+    tx.set(doc(db, "rosters", "main", "backups", String(cur.version % BACKUPS)), {version: cur.version, schema: SCHEMA, state: cur.state, savedAt: serverTimestamp()});
   });
 }
 window.rosterAdmin = {importState};
 function accept(d) {
-  S = d.state; VERSION = d.version;
+  VERSION = d.version;
+  // a roster in another format (being converted, or newer code) is shown as a notice, never edited
+  S = d.schema === SCHEMA && isCurrentState(d.state) ? d.state : null;
+  if (!S) { showFormatNotice(); return; }
   requestRender();
+}
+function showFormatNotice() {
+  $("#groups").replaceChildren(el("section", {class:"col allhidden"}, el("div", {class:"empty"},
+    "The roster is being updated to a new format. Reload this page in a minute.")));
+  $("#benchList").replaceChildren();
 }
 function setOnline(ok) {
   $("#status").classList.toggle("offline", !ok);
@@ -423,16 +458,21 @@ function setOnline(ok) {
 }
 async function op(body) {
   if (!canEdit()) { toast("View only – officers can unlock editing at the top"); return false; }
+  if (LOCAL) { // local preview (window.rosterPreview): edits stay on this page
+    try { const st = structuredClone(S); applyOp(st, body); S = st; VERSION++; requestRender(); return true; }
+    catch (e) { toast(e.message); return false; }
+  }
   if (!ROSTER) { toast("Not connected"); return false; }
   try {
     await runTransaction(db, async tx => {
       const snap = await tx.get(ROSTER);
       if (!snap.exists()) throw new OpError("The roster hasn't loaded yet");
       const cur = snap.data();
+      if (cur.schema !== SCHEMA) throw new OpError("The roster format changed: reload the page");
       const st = structuredClone(cur.state);
       applyOp(st, body);
-      tx.set(ROSTER, {version: cur.version + 1, state: st, updatedAt: serverTimestamp()});
-      tx.set(doc(db, "rosters", "main", "backups", String(cur.version % BACKUPS)), {version: cur.version, state: cur.state, savedAt: serverTimestamp()});
+      tx.set(ROSTER, {version: cur.version + 1, schema: SCHEMA, state: st, updatedAt: serverTimestamp()});
+      tx.set(doc(db, "rosters", "main", "backups", String(cur.version % BACKUPS)), {version: cur.version, schema: SCHEMA, state: cur.state, savedAt: serverTimestamp()});
     });
     return true;
   } catch (e) {
@@ -459,7 +499,7 @@ function setOfficer(on) {
 function startAuth() {
   if (!db) return;
   const access = officerAccess(firebaseApp(), db);
-  access.watch(setOfficer);
+  access.watch(on => { if (!LOCAL) setOfficer(on); });
   $("#modeBtn").onclick = async () => {
     if (officer) {
       if (await askConfirm("Lock editing?", "This browser goes back to view only. You'll need your officer key to edit again.", "Lock")) {
@@ -486,14 +526,50 @@ function startAuth() {
   };
 }
 
+// ---------- guild characters ----------
+// Firestore guild/roster (tools/publish_guild.py): chars [{n name, c class, l level, r rank, m main (alts), d Discord name}].
+// A character's Discord person is its own matched Discord name, or for an Alt-rank character whose officer note
+// names its main, the main's. Characters with no Discord person appear only in the Guild characters view.
+let G = null; // null while loading
+const RANKS = ["Guild Master", "Officer", "Junior Officer", "Raider", "Trial", "Initiate", "Social / PvP", "Alt", "Mute"];
+const rankIdx = r => { const i = RANKS.indexOf(r); return i < 0 ? RANKS.length : i; };
+const fold = s => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const byMainFirst = (a, b) => (a.rank === "Alt") - (b.rank === "Alt") || b.level - a.level || rankIdx(a.rank) - rankIdx(b.rank) || a.name.localeCompare(b.name);
+function indexGuild(d) {
+  const chars = (d.chars || []).map(c => ({name: c.n, cls: CLASSES[c.c] && c.c !== "Unknown" ? c.c : "Unknown",
+    level: c.l || 0, rank: c.r || "", main: c.m || null, discord: c.d || null}));
+  const byName = new Map(chars.map(c => [c.name, c]));
+  const rootOf = c => { let r = c; for (let i = 0; i < 5 && r.main && byName.has(r.main) && r.main !== r.name; i++) r = byName.get(r.main); return r; };
+  const persons = new Map();
+  for (const c of chars) {
+    const root = rootOf(c);
+    c.mainChar = root !== c ? root : null;
+    c.person = root.discord || c.discord || null;
+    c.key = fold(c.name + " " + (c.person || ""));
+    if (!c.person) continue;
+    // sorted by the name's first letter or digit, so "(Name) …" and "!name" sort under N
+    if (!persons.has(c.person)) persons.set(c.person, {name: c.person, key: fold(c.person), sort: fold(c.person).replace(/^[^\p{L}\p{N}]+/u, ""), chars: []});
+    persons.get(c.person).chars.push(c);
+  }
+  for (const p of persons.values()) p.chars.sort(byMainFirst);
+  return {at: d.exportedAt || null, chars, byName, persons, error: null};
+}
+const gchar = name => G && name ? G.byName.get(name) || null : null;
+
 // ---------- lookups ----------
-const player = pid => S.players.find(p => p.id === pid);
-const charOf = (p, cid) => p && p.chars.find(c => c.id === cid);
+// where each guild character is placed: name -> {g, s}
 function placement() {
   const m = new Map();
-  for (const g of S.groups) for (const s of g.slots) m.set(s.pid + "|" + s.cid, {g, s});
+  for (const g of S.groups) for (const s of g.slots) if (s.char) m.set(s.char, {g, s});
   return m;
 }
+// a group's members with what the guild list knows about them
+const members = g => g.slots.map(s => { const gc = gchar(s.char); return {s, name: slotName(s), cls: s.cls, gc, person: gc && gc.person}; });
+const levelBadge = c => c && c.level && c.level < 60 ? el("span", {class:"lvl", title:`Level ${c.level} at the latest guild sync`}, String(c.level)) : null;
+const RANK_CLASS = {"Guild Master":"r-lead", "Officer":"r-lead", "Junior Officer":"r-lead", "Raider":"r-raider", "Trial":"r-trial", "Alt":"r-alt"};
+const rankBadge = c => c && c.rank ? el("span", {class:"rank " + (RANK_CLASS[c.rank] || ""), title:"Guild rank: " + c.rank}, c.rank) : null;
+const charTip = (c, extra) => [c.name, (c.level < 60 ? `Level ${c.level} ` : "") + c.cls, c.rank && "Rank: " + c.rank,
+  c.mainChar && "Alt of " + c.mainChar.name, c.person && "Discord: " + c.person, extra].filter(Boolean).join("\n");
 
 // ---------- render ----------
 function requestRender() {
@@ -527,65 +603,82 @@ function render() {
 function renderClassFilter() {
   const sel = $("#clsFilter");
   if (sel.options.length > 1) return;
-  for (const c of Object.keys(CLASSES)) sel.append(el("option", {value:c, style:`color:var(--${c})`}, c === "Unknown" ? "? (class unknown)" : c));
+  for (const c of Object.keys(CLASSES)) if (c !== "Unknown") sel.append(el("option", {value:c, style:`color:var(--${c})`}, c));
 }
 
 function dragData(e, obj) { e.dataTransfer.setData("text/plain", JSON.stringify(obj)); e.dataTransfer.effectAllowed = "move"; }
 
+// The Players list: the guild's characters (from the latest guild sync), as
+//  - Guild characters: every character by class, with level (below 60) and guild rank, or
+//  - Discord names: each matched Discord member with all their characters (alts via their officer note).
 function renderBench() {
+  if (!S) return;
   const target = $("#benchList"), top = target.scrollTop, list = document.createElement("div"); // built off-screen, swapped in at the end
-  const pl = placement(); const q = filt.q.toLowerCase();
-  let shown = 0, total = 0;
-  for (const cls of Object.keys(CLASSES)) {
-    if (filt.cls && filt.cls !== cls) continue;
-    const rows = [];
-    for (const p of S.players) for (const c of p.chars) {
-      if (c.cls !== cls) continue;
-      total++;
-      if (filt.kind !== "all" && c.kind !== filt.kind) continue;
-      if (q && !p.name.toLowerCase().includes(q)) continue;
-      const where = pl.get(p.id + "|" + c.id);
-      if (where && filt.hidePlaced && !q) continue;
-      rows.push({p, c, where});
+  document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === pview));
+  $("#guildInfo").textContent = !G ? "" : G.error ? "The guild list couldn't be loaded (" + G.error + ")."
+    : G.at ? "Guild list from the sync on " + new Date(G.at).toLocaleDateString(undefined, {day:"numeric", month:"short", year:"numeric"}) : "";
+  const flagged = S.groups.reduce((n, g) => n + g.slots.filter(s => s.old).length, 0);
+  $("#flagInfo").textContent = flagged ? `⚠ ${flagged} group member${flagged > 1 ? "s" : ""} from the old list still need linking: click 🔗 on them, or drop a character on them.` : "";
+  const pl = placement(), q = fold(filt.q.trim());
+  const passes = c => (!filt.cls || c.cls === filt.cls) && (!filt.only60 || c.level >= 60);
+  let shown = 0, count = "";
+  if (!G) list.append(el("div", {class:"empty"}, "Loading the guild list…"));
+  else if (pview === "chars") {
+    for (const cls of Object.keys(CLASSES)) {
+      if (filt.cls && filt.cls !== cls) continue;
+      const rows = G.chars.filter(c => c.cls === cls && passes(c) && (!q || c.key.includes(q)) && !(filt.hidePlaced && !q && pl.has(c.name)))
+        .sort((a, b) => b.level - a.level || rankIdx(a.rank) - rankIdx(b.rank) || a.name.localeCompare(b.name));
+      if (!rows.length) continue;
+      shown += rows.length;
+      list.append(el("div", {class:"clshead", style:`color:var(--${cls})`}, classIcon(cls), cls === "Unknown" ? "? Class unknown" : cls, el("span", {class:"small"}, String(rows.length))));
+      for (const c of rows) list.append(charRow(c, pl.get(c.name), q));
     }
-    if (!rows.length) continue;
-    rows.sort((a,b) => (a.c.kind === b.c.kind ? 0 : a.c.kind === "main" ? -1 : 1) || a.p.name.localeCompare(b.p.name));
-    shown += rows.length;
-    list.append(el("div", {class:"clshead", style:`color:var(--${cls})`}, classIcon(cls), cls === "Unknown" ? "? Class unknown" : cls, el("span", {class:"small"}, String(rows.length))));
-    for (const {p, c, where} of rows) {
-      const role = roleOf(c.cls, c.specs[0]);
-      const others = p.chars.filter(x => x.id !== c.id).map(x => x.cls);
-      const item = el("div", {class:"ch" + (where ? " placed" : ""), draggable: canEdit() && !where ? "true" : false,
-          title: (p.note ? p.note + "\n" : "") + (others.length ? "Also plays: " + others.join(", ") : ""),
-          ondragstart: e => dragData(e, {t:"char", pid:p.id, cid:c.id})},
-        el("span", {class:"role " + role, title: ROLE_LABEL[role]}),
-        classIcon(c.cls),
-        el("span", {class:"name", style:`color:var(--${c.cls})`}, p.name),
-        c.kind === "alt" ? el("span", {class:"badge alt"}, "alt") : null,
-        el("span", {class:"specicons"}, c.specs.map(s => specIcon(c.cls, s))),
-        el("span", {class:"specs"}, c.specs.map(s => SHORT[s] || s).join(" / ")),
-        where ? el("span", {class:"badge where", title:"In " + where.g.name + (q && where.s.bench ? " (bench)" : ""), style: q ? "max-width:140px" : ""}, where.g.name + (q && where.s.bench ? " (bench)" : "")) : null,
-        el("span", {class:"acts editonly"},
-          !where ? addPicker(p, c) : null,
-          el("button", {class:"icon", title:"Edit player", onclick: () => openPlayer(p)}, "✎")));
-      list.append(item);
+    count = `${G.chars.length} characters · ${shown} shown`;
+  } else {
+    // a person is listed while they have a character that isn't placed yet; their placed ones show dimmed
+    const people = [...G.persons.values()].sort((a, b) => a.sort.localeCompare(b.sort));
+    for (const p of people) {
+      const hit = !q || p.key.includes(q);
+      const chars = p.chars.filter(c => passes(c) && (hit || c.key.includes(q)));
+      if (!chars.length || (filt.hidePlaced && !q && chars.every(c => pl.has(c.name)))) continue;
+      shown++;
+      list.append(el("div", {class:"person", title:"Discord: " + p.name},
+        el("span", {class:"pname"}, p.name), el("span", {class:"small"}, chars.length > 1 ? String(chars.length) : "")));
+      for (const c of chars) list.append(charRow(c, pl.get(c.name), q, true));
     }
+    count = `${G.persons.size} people · ${shown} shown`;
   }
-  if (!shown) list.append(el("div", {class:"empty"}, total ? "No characters match these filters." : "No players yet."));
+  if (G && !shown) list.append(el("div", {class:"empty"}, !G.chars.length ? "No guild list yet."
+    : pview === "discord" && !G.persons.size ? "No characters are matched to Discord names yet." : "Nobody matches these filters."));
   target.replaceChildren(...list.childNodes);
   target.scrollTop = top;
-  $("#benchCount").textContent = `${S.players.length} players · ${shown} shown`;
+  $("#benchCount").textContent = count;
 }
 
-// "+" on a player row: a native select (invisible, over the + button) listing the shown groups
-function addPicker(p, c) {
+function charRow(c, where, q, inPerson) {
+  const spec = (S.specs || {})[c.name], role = spec && CLASSES[c.cls].includes(spec) ? roleOf(c.cls, spec) : null;
+  const at = where && where.g.name + (where.s.bench ? " (bench)" : "");
+  return el("div", {class:"ch" + (where ? " placed" : "") + (inPerson ? " sub" : ""), draggable: canEdit() && !where ? "true" : false,
+      title: charTip(c, at && "In " + at), ondragstart: e => dragData(e, {t:"char", char:c.name, cls:c.cls})},
+    el("span", {class:"role " + (role || "none"), title: role ? `${spec} (last used)` : "No spec used yet"}),
+    classIcon(c.cls),
+    el("span", {class:"name", style:`color:var(--${c.cls})`}, c.name),
+    levelBadge(c),
+    inPerson ? (c.rank === "Alt" ? el("span", {class:"badge alt", title: c.mainChar ? "Alt of " + c.mainChar.name : "Alt"}, "alt") : null) : rankBadge(c),
+    el("span", {class:"spacer"}),
+    where ? el("span", {class:"badge where", title:"In " + at, style: q ? "max-width:140px" : ""}, q ? at : where.g.name) : null,
+    el("span", {class:"acts editonly"}, !where ? addPicker(c) : null));
+}
+
+// "+" on a character row: a native select (invisible, over the + button) listing the shown groups
+function addPicker(c) {
   const shown = S.groups.filter(g => !isHidden(g));
   const count = g => g.slots.filter(s => !s.bench).length;
   const sel = el("select", {title:"Add to a group", onchange: e => {
       const [gid, bench] = e.target.value.split("|"); e.target.blur();
-      if (gid) op({op:"assign", pid:p.id, cid:c.id, gid, bench: bench === "1"});
+      if (gid) op({op:"assign", char:c.name, cls:c.cls, gid, bench: bench === "1"});
     }},
-    el("option", {value:"", selected:true, disabled:true}, `Add ${p.name} to…`),
+    el("option", {value:"", selected:true, disabled:true}, `Add ${c.name} to…`),
     el("optgroup", {label:"Raid"}, shown.map(g => el("option", {value:g.id + "|0", disabled: count(g) >= g.size},
       `${g.name}  (${count(g)}/${g.size})`))),
     el("optgroup", {label:"Bench / rotation"}, shown.map(g => el("option", {value:g.id + "|1"}, `${g.name} – bench`))));
@@ -672,7 +765,7 @@ const DEBUFFS = [
   {n:"Demoralizing Shout", id:11556, i:"ability_warrior_warcry", by:["Warrior"]},
   {n:"Thunder Clap", id:11581, i:"spell_nature_thunderclap", by:["Warrior"]},
 ];
-const provides = (b, x) => b.by.some(k => k === x.c.cls || k === x.c.cls + ":" + x.s.spec);
+const provides = (b, x) => b.by.some(k => k === x.cls || k === x.cls + ":" + x.s.spec);
 const providerText = by => by.map(k => k.replace(":", " – ")).join(" or ");
 const buffsOpen = {}; // per group: is the buff list expanded (kept across re-renders)
 const BUFF_HINT = "Hover an icon for its tooltip and who provides it";
@@ -680,7 +773,7 @@ const BUFF_HINT = "Hover an icon for its tooltip and who provides it";
 function renderBuffs(g, active) {
   const info = el("div", {class:"small buffinfo"}, BUFF_HINT);
   const row = list => el("div", {class:"buffrow"}, list.map(b => {
-    const who = active.filter(x => provides(b, x)).map(x => x.p.name);
+    const who = active.filter(x => provides(b, x)).map(x => x.name);
     const line = who.length ? `${b.n} — from ${who.join(", ")}` : `${b.n} — missing, needs ${providerText(b.by)}`;
     // Wowhead's tooltip script (loaded in <head>) shows the in-game tooltip for these links
     return el("a", {class:"buff" + (who.length ? "" : " missing"), href:`https://www.wowhead.com/classic/spell=${b.id}`,
@@ -700,17 +793,16 @@ function renderBuffs(g, active) {
 }
 
 function renderGroup(g) {
-  const all = g.slots.map(s => { const p = player(s.pid); return {s, p, c: charOf(p, s.cid)}; }).filter(x => x.p && x.c);
+  const all = members(g);
   const active = all.filter(x => !x.s.bench), benched = all.filter(x => x.s.bench);
   const counts = {tank:0, heal:0, dps:0, unknown:0}, byCls = {};
-  const perPlayer = {};
+  const perPerson = {}; // the same Discord member with more than one character in this group
   for (const x of active) {
-    counts[roleOf(x.c.cls, x.s.spec)]++;
-    byCls[x.c.cls] = (byCls[x.c.cls] || 0) + 1;
+    counts[roleOf(x.cls, x.s.spec)]++;
+    byCls[x.cls] = (byCls[x.cls] || 0) + 1;
   }
-  for (const x of all) perPlayer[x.p.id] = (perPlayer[x.p.id] || 0) + 1;
-  const leader = g.leader && player(g.leader);
-  const leaderX = leader && all.find(x => x.p.id === leader.id);
+  for (const x of all) if (x.person) (perPerson[x.person] = perPerson[x.person] || []).push(x.name);
+  const leaderX = g.leader && all.find(x => x.name === g.leader);
   const bar = el("div", {class:"bar"}, Object.keys(CLASSES).filter(c => byCls[c]).map(c =>
     el("div", {style:`background:var(--${c});width:${100 * byCls[c] / g.size}%`, title:`${clsLabel(c)}: ${byCls[c]}`})));
 
@@ -724,12 +816,12 @@ function renderGroup(g) {
         el("button", {class:"icon", title:"Hide this group (only for you)", onclick: () => toggleGroup(g)}, "👁"),
         el("button", {class:"icon editonly", title:"Delete group", onclick: async () => {
           if (await askConfirm(`Delete ${g.name}?`,
-              `This deletes the group for everyone.` + (g.slots.length ? ` Its ${g.slots.length} players go back to the Players list.` : ""),
+              `This deletes the group for everyone.` + (g.slots.length ? ` Its ${g.slots.length} members go back to the Players list.` : ""),
               "Delete group")) op({op:"deleteGroup", gid:g.id});
         }}, trashIcon()))),
     el("div", {class:"leader"}, el("span", {class:"crown"}, "♛ "), "Raid leader: ",
-      leader ? el("b", {style:`color:var(--${leaderX ? leaderX.c.cls : "Priest"})`}, leader.name)
-             : el("span", {class:"small"}, "not set — click ♛ on a member")),
+      g.leader ? el("b", {style:`color:var(--${leaderX ? leaderX.cls : "Priest"})`}, g.leader)
+               : el("span", {class:"small"}, "not set — click ♛ on a member")),
     el("div", {class:"counts"},
       el("span", {style:"color:var(--tank)"}, "Tanks ", el("b", {}, String(counts.tank))),
       el("span", {style:"color:var(--heal)"}, "Healers ", el("b", {}, String(counts.heal))),
@@ -741,23 +833,24 @@ function renderGroup(g) {
     renderBuffs(g, active));
 
   const body = el("div", {class:"colbody"});
-  if (!active.length) body.append(el("div", {class:"empty"}, canEdit() ? "Drag players here, or use + in the Players list." : "No players in the raid yet."));
-  const byClsName = (a, b) => a.c.cls.localeCompare(b.c.cls) || a.p.name.localeCompare(b.p.name);
+  if (!active.length) body.append(el("div", {class:"empty"}, canEdit() ? "Drag characters here, or use + in the Players list." : "Nobody in the raid yet."));
+  const byClsName = (a, b) => a.cls.localeCompare(b.cls) || a.name.localeCompare(b.name);
+  const dupOf = x => x.person && perPerson[x.person].length > 1 ? perPerson[x.person].filter(n => n !== x.name) : null;
   for (const role of ROLES) {
-    const rs = active.filter(x => roleOf(x.c.cls, x.s.spec) === role).sort(byClsName);
+    const rs = active.filter(x => roleOf(x.cls, x.s.spec) === role).sort(byClsName);
     if (!rs.length) continue;
     body.append(el("div", {class:"rolehead"}, `${ROLE_LABEL[role]} (${rs.length})`));
-    for (const x of rs) body.append(renderSlot(g, x, perPlayer[x.p.id] > 1));
+    for (const x of rs) body.append(renderSlot(g, x, dupOf(x)));
   }
   // Bench / rotation: in the group but not in the raid; not counted in size, roles or buffs
   body.append(el("div", {class:"benchzone"},
     el("div", {class:"rolehead"}, `Bench / rotation (${benched.length})`),
-    benched.length ? benched.sort(byClsName).map(x => renderSlot(g, x, perPlayer[x.p.id] > 1))
-                   : el("div", {class:"small benchhint"}, canEdit() ? "Drag players here for bench / rotation" : "Nobody on the bench")));
+    benched.length ? benched.sort(byClsName).map(x => renderSlot(g, x, dupOf(x)))
+                   : el("div", {class:"small benchhint"}, canEdit() ? "Drag characters here for bench / rotation" : "Nobody on the bench")));
   if (all.length) body.append(el("div", {class:"editonly", style:"text-align:center;margin-top:12px"},
     el("button", {class:"danger", onclick: async () => {
       if (await askConfirm(`Clear ${g.name}?`,
-          `This removes all ${all.length} players (raid and bench) from ${g.name} and unsets its raid leader. They go back to the Players list.`,
+          `This removes all ${all.length} members (raid and bench) from ${g.name} and unsets its raid leader. They go back to the Players list.`,
           "Clear group")) op({op:"clearGroup", gid:g.id});
     }}, "Clear group")));
 
@@ -766,62 +859,54 @@ function renderGroup(g) {
   return col;
 }
 
-function renderSlot(g, {s, p, c}, dup) {
-  const isLeader = g.leader === p.id;
-  // Class + spec this player brings to this raid: any class/spec; ★ = listed on the player's profile
-  const known = (cls, sp) => p.chars.some(x => x.cls === cls && x.specs.includes(sp));
-  const spec = el("select", {title:"Change class / spec for this raid (★ = on the player's profile)", onchange: e => {
-        e.target.blur(); const [cls, sp] = e.target.value.split("|"); op({op:"setSpec", sid:s.id, cls, spec:sp}); }},
-      Object.keys(CLASSES).map(cls => el("optgroup", {label: cls === "Unknown" ? "? Class unknown" : cls},
-        CLASSES[cls].map(sp => el("option", {value:cls + "|" + sp, selected: cls === c.cls && sp === s.spec},
-          (known(cls, sp) ? "★ " : "") + (cls === "Unknown" ? "?" : cls === c.cls ? sp : `${sp} ${cls}`))))));
-  return el("div", {class:"slot" + (isLeader ? " isleader" : "") + (s.bench ? " benched" : ""), draggable: canEdit() ? "true" : false,
-      title: `${p.name} — ${c.cls === "Unknown" ? "class unknown" : `${s.spec} ${c.cls}`}` + (p.note ? "\n" + p.note : ""),
-      ondragstart: e => dragData(e, {t:"slot", sid:s.id})},
-    el("span", {class:"role " + roleOf(c.cls, s.spec)}),
-    canEdit() ? el("span", {class:"pick"}, classIcon(c.cls), specIcon(c.cls, s.spec), spec)
-              : el("span", {class:"specicons"}, classIcon(c.cls), specIcon(c.cls, s.spec)),
+// A group member: a guild character, or (flagged) a name from the old player list that an officer still has to link
+// to a guild character: 🔗, or drop a character from the Players list onto it.
+function renderSlot(g, x, dup) {
+  const {s, gc} = x, cls = x.cls;
+  const isLeader = g.leader === x.name;
+  const flagged = !!s.old, gone = !!(s.char && G && G.chars.length && !gc);
+  // the spec this member plays in this raid; an old-list entry may also change class (the old list could be wrong)
+  const classes = flagged ? Object.keys(CLASSES) : [cls];
+  const spec = el("select", {title: flagged ? "Change class / spec" : "Change spec for this raid", onchange: e => {
+        e.target.blur(); const [c, sp] = e.target.value.split("|"); op({op:"setSpec", sid:s.id, cls:c, spec:sp}); }},
+      classes.map(c => el("optgroup", {label: c === "Unknown" ? "? Class unknown" : c},
+        CLASSES[c].map(sp => el("option", {value:c + "|" + sp, selected: c === cls && sp === s.spec},
+          c === "Unknown" ? "?" : c === cls ? sp : `${sp} ${c}`)))));
+  const note = flagged ? "From the old player list — not linked to a guild character yet"
+    : gone ? "Not in the latest guild export (left the guild or renamed?)" : null;
+  const tip = (gc ? charTip(gc) : `${x.name}\n${cls === "Unknown" ? "Class unknown" : cls}`) + `\nPlays: ${specLabel(s.spec)}` + (note ? "\n" + note : "")
+    + (dup ? "\nSame Discord member as " + dup.join(", ") : "");
+  const row = el("div", {class:"slot" + (isLeader ? " isleader" : "") + (s.bench ? " benched" : "") + (flagged || gone ? " flag" : ""),
+      draggable: canEdit() ? "true" : false, title: tip, ondragstart: e => dragData(e, {t:"slot", sid:s.id})},
+    el("span", {class:"role " + roleOf(cls, s.spec)}),
+    canEdit() ? el("span", {class:"pick"}, classIcon(cls), specIcon(cls, s.spec), spec)
+              : el("span", {class:"specicons"}, classIcon(cls), specIcon(cls, s.spec)),
     isLeader ? el("span", {class:"crown", title:"Raid leader"}, "♛") : null,
-    el("span", {class:"name", style:`color:var(--${c.cls})`, title: canEdit() ? `${p.name}${p.note ? "\n" + p.note : ""}\n(double-click to rename)` : false,
-      ondblclick: e => { if (canEdit()) renameInline(e.currentTarget, p); }}, p.name),
-    c.kind === "alt" ? el("span", {class:"badge alt"}, "alt") : null,
-    dup ? el("span", {class:"badge warn", title:"This player has more than one character in this group"}, "2×") : null,
+    el("span", {class:"name", style:`color:var(--${cls})`}, x.name),
+    levelBadge(gc),
+    flagged ? el("span", {class:"badge warn", title: note}, "old name") : gone ? el("span", {class:"badge warn", title: note}, "not in guild") : null,
+    dup ? el("span", {class:"badge warn", title:"Same Discord member as " + dup.join(", ")}, "2×") : null,
     el("span", {class:"acts editonly"},
       el("button", {class:"icon crownbtn" + (isLeader ? " on" : ""), title: isLeader ? "Unset raid leader" : "Make raid leader",
-        onclick: () => op({op:"setLeader", gid:g.id, pid: isLeader ? null : p.id})}, "♛"),
+        onclick: () => op({op:"setLeader", gid:g.id, name: isLeader ? null : x.name})}, "♛"),
+      el("button", {class:"icon", title: flagged ? "Link to a guild character" : "Change to another guild character", onclick: () => openLink(s)}, "🔗"),
       el("button", {class:"icon", title: s.bench ? "Move into the raid" : "Move to bench / rotation",
         onclick: () => op({op:"move", sid:s.id, gid:g.id, bench: !s.bench})}, s.bench ? "⇡" : "⇣"),
       el("button", {class:"icon", title:"Remove from group", onclick: () => op({op:"unassign", sid:s.id})}, "✕")));
-}
-
-// Inline rename (double-click a name in a group). Saved with the same updatePlayer op as the player dialog.
-function renameInline(nameEl, p) {
-  if (!canEdit() || nameEl.querySelector("input")) return;
-  const slot = nameEl.closest(".slot");
-  const input = el("input", {type:"text", class:"nameedit", maxlength:"40", value:p.name});
-  let done = false;
-  const finish = async save => {
-    if (done) return; done = true;
-    slot.draggable = true;
-    const name = input.value.trim();
-    let shownName = p.name;
-    if (save && name && name !== p.name) {
-      const cur = player(p.id);
-      if (cur && await op({op:"updatePlayer", pid:cur.id, name, note:cur.note || "", chars: cur.chars.map(c => ({...c, specs:[...c.specs]}))})) shownName = name;
-    }
-    input.replaceWith(shownName);
-    if (pendingRender) requestRender();
-  };
-  input.addEventListener("keydown", e => {
-    e.stopPropagation();
-    if (e.key === "Enter") finish(true);
-    else if (e.key === "Escape") finish(false);
-  });
-  input.addEventListener("blur", () => finish(false));
-  for (const t of ["click", "dblclick", "mousedown"]) input.addEventListener(t, e => e.stopPropagation());
-  slot.draggable = false;
-  nameEl.replaceChildren(input);
-  input.focus(); input.select();
+  // drop a character from the Players list onto a flagged member to link it
+  if (flagged || gone) {
+    row.addEventListener("dragover", e => { if (canEdit()) { e.preventDefault(); e.stopPropagation(); row.classList.add("linkdrop"); } });
+    row.addEventListener("dragleave", () => row.classList.remove("linkdrop"));
+    row.addEventListener("drop", e => {
+      row.classList.remove("linkdrop");
+      let d; try { d = JSON.parse(e.dataTransfer.getData("text/plain")); } catch (_) { return; }
+      if (!canEdit() || d.t !== "char") return; // anything else falls through to the group
+      e.preventDefault(); e.stopPropagation();
+      row.closest(".col")?.classList.remove("drop");
+      op({op:"link", sid:s.id, char:d.char, cls:d.cls});
+    });
+  }
+  return row;
 }
 
 function wireDrop(col) {
@@ -841,7 +926,7 @@ function wireDrop(col) {
     let d; try { d = JSON.parse(e.dataTransfer.getData("text/plain")); } catch(_) { return; }
     const target = col.dataset.drop;
     if (target === "bench") { if (d.t === "slot") op({op:"unassign", sid:d.sid}); return; }
-    if (d.t === "char") op({op:"assign", pid:d.pid, cid:d.cid, gid:target, bench});
+    if (d.t === "char") op({op:"assign", char:d.char, cls:d.cls, gid:target, bench});
     else if (d.t === "slot") op({op:"move", sid:d.sid, gid:target, bench});
   });
 }
@@ -861,13 +946,13 @@ setBenchShown(!localStorage.getItem("benchHidden"));
 try { if (localStorage.getItem("matchingKey")) $("#matchingLink").style.display = ""; } catch (e) {}
 
 function copyGroup(g) {
-  const all = g.slots.map(s => { const p = player(s.pid); return {s, p, c: charOf(p, s.cid)}; }).filter(x => x.p && x.c);
-  const label = x => x.c.cls === "Unknown" ? `${x.p.name} (?)` : `${x.p.name} (${SHORT[x.s.spec] || x.s.spec} ${x.c.cls})`;
-  const sorted = xs => xs.sort((a,b) => a.c.cls.localeCompare(b.c.cls) || a.p.name.localeCompare(b.p.name));
+  const all = members(g);
+  const label = x => x.cls === "Unknown" ? `${x.name} (?)` : `${x.name} (${SHORT[x.s.spec] || x.s.spec} ${x.cls})`;
+  const sorted = xs => xs.sort((a,b) => a.cls.localeCompare(b.cls) || a.name.localeCompare(b.name));
   const active = all.filter(x => !x.s.bench), benched = all.filter(x => x.s.bench);
-  const lines = [`**${g.name}** (${active.length}/${g.size})` + (g.leader && player(g.leader) ? ` — Raid leader: ${player(g.leader).name}` : "")];
+  const lines = [`**${g.name}** (${active.length}/${g.size})` + (g.leader ? ` — Raid leader: ${g.leader}` : "")];
   for (const role of ROLES) {
-    const rs = sorted(active.filter(x => roleOf(x.c.cls, x.s.spec) === role));
+    const rs = sorted(active.filter(x => roleOf(x.cls, x.s.spec) === role));
     if (rs.length) lines.push(`${ROLE_LABEL[role]} (${rs.length}): ` + rs.map(label).join(", "));
   }
   if (benched.length) lines.push(`Bench / rotation (${benched.length}): ` + sorted(benched).map(label).join(", "));
@@ -883,56 +968,36 @@ async function editGroup(g) {
   await op({op:"updateGroup", gid:g.id, name, size:Number(size)});
 }
 
-// ---------- player dialog ----------
-let editing = null; // {pid|null, chars:[...]}
-function openPlayer(p) {
-  editing = {pid: p ? p.id : null, chars: p ? p.chars.map(c => ({...c, specs:[...c.specs]})) : [{cls:"Warrior", specs:[], kind:"main"}]};
-  $("#playerDlgTitle").textContent = p ? "Edit player" : "Add player";
-  $("#pName").value = p ? p.name : "";
-  $("#pNote").value = p ? (p.note || "") : "";
-  $("#deletePlayerBtn").style.display = p ? "" : "none";
-  renderChars();
-  $("#playerDlg").showModal();
-  $("#pName").focus();
+// ---------- link dialog: point a group member at a guild character (search by character or Discord name) ----------
+let linking = null; // the slot being linked
+function openLink(s) {
+  if (!canEdit()) return;
+  if (!G || !G.chars.length) { toast("The guild list isn't loaded"); return; }
+  linking = s;
+  const name = slotName(s);
+  $("#linkTitle").textContent = s.old ? `Link “${name}”` : `Change ${name}`;
+  $("#linkInfo").textContent = (s.old ? `“${name}” is from the old player list (${s.cls === "Unknown" ? "class unknown" : s.cls}). ` : "")
+    + "Pick the guild character. The spec, bench and raid leader are kept.";
+  $("#linkSearch").value = s.old ? name.split(/[\s/]+/)[0] : "";
+  renderLinkList();
+  $("#linkDlg").showModal();
+  $("#linkSearch").focus(); $("#linkSearch").select();
 }
-function renderChars() {
-  const box = $("#pChars"); box.replaceChildren();
-  editing.chars.forEach((c, i) => {
-    const used = new Set(editing.chars.filter((_, j) => j !== i).map(x => x.cls));
-    box.append(el("div", {class:"charrow"},
-      el("div", {class:"row"},
-        el("select", {onchange: e => { c.cls = e.target.value; c.specs = CLASSES[c.cls].length === 1 ? [...CLASSES[c.cls]] : []; delete c.id; renderChars(); }},
-          Object.keys(CLASSES).filter(k => k === c.cls || !used.has(k)).map(k => el("option", {value:k, selected:k === c.cls}, k === "Unknown" ? "? (class unknown)" : k))),
-        el("select", {onchange: e => c.kind = e.target.value},
-          el("option", {value:"main", selected:c.kind === "main"}, "Main"),
-          el("option", {value:"alt", selected:c.kind === "alt"}, "Alt")),
-        el("span", {class:"spacer"}),
-        el("button", {type:"button", class:"icon", title:"Remove this class", onclick: () => { editing.chars.splice(i, 1); renderChars(); }}, "✕")),
-      el("div", {class:"spectoggles"}, CLASSES[c.cls].map(sp => {
-        const idx = c.specs.indexOf(sp);
-        return el("button", {type:"button", class: idx >= 0 ? "on" : "", onclick: () => {
-          idx >= 0 ? c.specs.splice(idx, 1) : c.specs.push(sp); renderChars(); }},
-          (idx >= 0 ? (idx + 1) + ". " : "") + specLabel(sp));
-      }))));
-  });
-  $("#addCharBtn").style.display = editing.chars.length >= Object.keys(CLASSES).length ? "none" : "";
+function renderLinkList() {
+  const s = linking, q = fold($("#linkSearch").value.trim()), pl = placement();
+  const rows = G.chars.filter(c => !q || c.key.includes(q))
+    .sort((a, b) => (b.cls === s.cls) - (a.cls === s.cls) || b.level - a.level || a.name.localeCompare(b.name)).slice(0, 80);
+  $("#linkList").replaceChildren(...rows.map(c => {
+    const where = pl.get(c.name), taken = where && where.s !== s;
+    return el("button", {type:"button", disabled: !!taken, title: charTip(c, taken && "Already in " + where.g.name),
+        onclick: async () => { if (await op({op:"link", sid:s.id, char:c.name, cls:c.cls})) $("#linkDlg").close(); }},
+      classIcon(c.cls), el("span", {class:"name", style:`color:var(--${c.cls})`}, c.name), levelBadge(c), rankBadge(c),
+      el("span", {class:"who"}, taken ? "in " + where.g.name : c.person || ""));
+  }), ...(rows.length ? [] : [el("div", {class:"empty"}, "No guild character matches.")]));
 }
-$("#addCharBtn").onclick = () => {
-  const used = new Set(editing.chars.map(c => c.cls));
-  const cls = Object.keys(CLASSES).find(k => !used.has(k));
-  editing.chars.push({cls, specs:[], kind: editing.chars.length ? "alt" : "main"}); renderChars();
-};
-$("#playerForm").onsubmit = async e => {
-  e.preventDefault();
-  const body = {name: $("#pName").value, note: $("#pNote").value, chars: editing.chars};
-  const ok = await op(editing.pid ? {op:"updatePlayer", pid:editing.pid, ...body} : {op:"addPlayer", ...body});
-  if (ok) closeDlg("#playerDlg");
-};
-$("#cancelPlayerBtn").onclick = () => closeDlg("#playerDlg");
-$("#deletePlayerBtn").onclick = async () => {
-  const p = player(editing.pid);
-  if (p && await askConfirm(`Delete ${p.name}?`, `This deletes ${p.name} and all their classes, and removes them from every raid.`, "Delete player") && await op({op:"deletePlayer", pid:p.id})) closeDlg("#playerDlg");
-};
+$("#linkSearch").oninput = renderLinkList;
+$("#linkCancel").onclick = () => $("#linkDlg").close();
+$("#linkDlg").addEventListener("close", () => linking = null);
 function closeDlg(sel) { $(sel).close(); }
 // Styled confirmation; resolves true only when the red button is clicked
 function askConfirm(title, msg, okLabel) {
@@ -943,7 +1008,6 @@ function askConfirm(title, msg, okLabel) {
   return new Promise(res => d.addEventListener("close", () => res(d.returnValue === "ok"), {once:true}));
 }
 document.querySelectorAll("dialog").forEach(d => d.addEventListener("close", () => requestRender()));
-$("#addPlayerBtn").onclick = () => openPlayer(null);
 $("#addGroupBtn").onclick = async () => {
   const name = prompt("Name of the new group:", `Raid ${S.groups.length + 1}`);
   if (name != null) op({op:"addGroup", name});
@@ -953,10 +1017,12 @@ $("#addGroupBtn").onclick = async () => {
 $("#search").oninput = e => { filt.q = e.target.value; renderBench(); };
 $("#clsFilter").onchange = e => { filt.cls = e.target.value; renderBench(); };
 $("#hidePlaced").onchange = e => { filt.hidePlaced = e.target.checked; renderBench(); };
-document.querySelectorAll("[data-kind]").forEach(b => b.onclick = () => {
-  filt.kind = b.dataset.kind;
-  document.querySelectorAll("[data-kind]").forEach(x => x.classList.toggle("on", x === b));
-  renderBench();
+$("#only60").checked = filt.only60;
+$("#only60").onchange = e => { filt.only60 = e.target.checked; setPref("only60", filt.only60 ? "1" : ""); renderBench(); };
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => {
+  pview = b.dataset.view; setPref("playersView", pview);
+  $("#benchList").scrollTop = 0;
+  if (S) renderBench();
 });
 
 // ---------- mobile view (phones, <=900px): chip bar picks one group / Players / All; CSS does the hiding ----------
@@ -1003,7 +1069,7 @@ function mobileSync(center) {
   mobileActions(true);
   const vis = visibleGroups(), cur = resolveView(), bar = $("#mview");
   document.body.dataset.mview = cur;
-  const count = g => g.slots.filter(s => !s.bench && player(s.pid) && charOf(player(s.pid), s.cid)).length;
+  const count = g => g.slots.filter(s => !s.bench).length;
   const chip = (v, label, onTap) => el("button", {class:"chipbtn" + (v === cur ? " on" : ""), onclick: onTap || (() => setView(v))}, label);
   const gchip = (g, hid) => {
     const b = chip("g:" + g.id, el("span", {title:g.name}, `${g.name} ${count(g)}/${g.size}`), hid ? () => { toggleGroup(g); setView("g:" + g.id); } : null);
@@ -1043,6 +1109,17 @@ $("#groups").addEventListener("dragstart", () => sw = null);
 
 // ---------- boot ----------
 
+// Local testing only (localhost): show a saved roster and guild list instead of the live ones. Nothing is read from
+// or written to Firestore afterwards; edits apply to this page only.
+//   rosterPreview({roster: {version, state}, guild: <guild/roster document>, editing: true})
+if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.rosterPreview = ({roster, guild, editing}) => {
+  LOCAL = true; unsubs.forEach(u => u()); unsubs = [];
+  if (guild) G = indexGuild(guild);
+  if (roster) { S = roster.state; VERSION = roster.version; }
+  $("#statustxt").textContent = "Local preview · not saved";
+  setOfficer(!!editing);
+  render();
+};
 startSync();
 startAuth();
 </script>

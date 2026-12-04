@@ -89,7 +89,7 @@ button.mini{padding:2px 8px;font-size:12px}
 // "Create event" asks the Discord bot (hysteria-bot, raidevents.py) through requests/{id}; the bot posts the
 // Raid-Helper event from the saved schedule and records it in raidEvents/{gid}_{date}, shown here as "Posted".
 import { firebaseConfig } from "./firebase-config.js";
-import { applyOp, OpError, IMAGE_SLOTS, MAX_RAID_DAYS } from "./ops.js";
+import { applyOp, OpError, IMAGE_SLOTS, MAX_RAID_DAYS, SCHEMA } from "./ops.js?v=2";
 import { officerAccess } from "./officer.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { initializeFirestore, doc, collection, addDoc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -146,7 +146,8 @@ const cards = new Map();   // gid -> card element
 const BLANK = () => ({days: [], time: "", images: Array(IMAGE_SLOTS).fill(""), image: null, channelId: "", title: "", description: ""});
 const saved = g => ({...BLANK(), ...(g.schedule || {}), images: [...(g.schedule?.images || []), ...Array(IMAGE_SLOTS).fill("")].slice(0, IMAGE_SLOTS)});
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const playerName = pid => (S.players.find(p => p.id === pid) || {}).name;
+// the raid leader is stored as a character name (older rosters: a player id)
+const leaderName = l => ((S.players || []).find(p => p.id === l) || {name: l}).name;
 
 async function op(body) {
   if (!officer) { toast("View only – unlock with your officer key on the roster page"); return false; }
@@ -154,9 +155,10 @@ async function op(body) {
     await runTransaction(db, async tx => {
       const snap = await tx.get(ROSTER);
       const cur = snap.data(), st = structuredClone(cur.state);
+      if (cur.schema !== SCHEMA) throw new OpError("The roster format changed: reload the page");
       applyOp(st, body);
-      tx.set(ROSTER, {version: cur.version + 1, state: st, updatedAt: serverTimestamp()});
-      tx.set(doc(db, "rosters", "main", "backups", String(cur.version % 50)), {version: cur.version, state: cur.state, savedAt: serverTimestamp()});
+      tx.set(ROSTER, {version: cur.version + 1, schema: SCHEMA, state: st, updatedAt: serverTimestamp()});
+      tx.set(doc(db, "rosters", "main", "backups", String(cur.version % 50)), {version: cur.version, schema: SCHEMA, state: cur.state, savedAt: serverTimestamp()});
     });
     return true;
   } catch (e) {
@@ -227,7 +229,7 @@ function buildCard(g) {
   const sch = () => drafts.get(g.id) || saved(g);
   const edit = fn => { const d = structuredClone(sch()); fn(d); same(d, saved(g)) ? drafts.delete(g.id) : drafts.set(g.id, d); refresh(); };
   const ro = !officer;
-  const leader = g.leader && playerName(g.leader);
+  const leader = g.leader && leaderName(g.leader);
 
   // parts that change while editing
   const nextBox = el("div", {class: "next"});

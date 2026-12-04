@@ -1,5 +1,17 @@
 // Roster rules: every change is an "op" applied to the whole roster state inside a Firestore
-// transaction, so simultaneous editors never overwrite each other. Port of the old server.py.
+// transaction, so simultaneous editors never overwrite each other.
+//
+// Roster format (schema 2). The characters come from the guild export (Firestore guild/roster, published by
+// tools/publish_guild.py); the roster stores only who is in which group:
+//   state = {nextId, groups:[group], specs:{charName: spec}}
+//   group = {id, name, size, leader, slots:[slot], schedule?}     leader = the name of one of its members, or null
+//   slot  = {id, char, cls, spec, bench?}   a guild character (cls is kept on the slot, so groups show without the export)
+//         | {id, old,  cls, spec, bench?}   a name from the old player list that isn't linked to a guild character yet
+// specs remembers the last spec each character was given, so re-adding someone keeps their spec.
+// Pages and tools write the document as {version, schema: SCHEMA, state, updatedAt}; the Firestore rules refuse any
+// other schema, so a page still running older code can't write over this format.
+
+export const SCHEMA = 2;
 
 export const CLASSES = {
   Warrior: ["Protection", "Arms", "Fury"],
@@ -11,23 +23,19 @@ export const CLASSES = {
   Paladin: ["Protection", "Retribution", "Holy"],
   Rogue: ["Combat", "Assassination", "Subtlety"],
   Hunter: ["Marksmanship", "Beast Mastery", "Survival"],
-  Unknown: ["Unknown"], // shown as "?": placeholder until the player's class is known
+  Unknown: ["Unknown"], // "?": only for old-list entries whose class was never known
+};
+// spec a character gets when added for the first time (officers change it with the spec icon)
+export const DEFAULT_SPEC = {
+  Warrior: "Fury", Warlock: "Destruction", Mage: "Frost", Priest: "Holy", Druid: "Restoration",
+  Shaman: "Restoration", Paladin: "Holy", Rogue: "Combat", Hunter: "Marksmanship", Unknown: "Unknown",
 };
 
 export class OpError extends Error {}
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+export const slotName = s => s.char || s.old || "";
 
-function findPlayer(st, pid) {
-  const p = st.players.find(p => p.id === pid);
-  if (!p) throw new OpError("Player not found");
-  return p;
-}
-function findChar(p, cid) {
-  const c = p.chars.find(c => c.id === cid);
-  if (!c) throw new OpError("Character not found");
-  return c;
-}
 function findGroup(st, gid) {
   const g = st.groups.find(g => g.id === gid);
   if (!g) throw new OpError("Group not found");
@@ -35,7 +43,7 @@ function findGroup(st, gid) {
 }
 function findSlot(st, sid) {
   for (const g of st.groups) for (const s of g.slots) if (s.id === sid) return [g, s];
-  throw new OpError("Slot not found");
+  throw new OpError("That member is no longer in the group");
 }
 function newId(st, prefix) {
   st.nextId += 1;
@@ -46,42 +54,24 @@ function cleanName(name) {
   if (!name || name.length > 40) throw new OpError("Name must be 1-40 characters");
   return name;
 }
-const cleanNote = note => String(note || "").slice(0, 200);
-
-// Validate an edited character list; keep existing ids so group slots survive.
-function cleanChars(p, chars, st) {
-  const out = [], seen = new Set();
-  for (const c of chars || []) {
-    const cls = c.cls;
-    if (!has(CLASSES, cls)) throw new OpError(`Unknown class '${cls}'`);
-    if (seen.has(cls)) throw new OpError(`${cls} listed twice for this player`);
-    seen.add(cls);
-    const specs = []; // keep the player's preferred order, valid specs only
-    for (const s of c.specs || []) if (CLASSES[cls].includes(s) && !specs.includes(s)) specs.push(s);
-    if (!specs.length) throw new OpError(`Pick at least one ${cls} spec`);
-    let cid = c.id;
-    if (!cid || !p.chars.some(x => x.id === cid)) cid = newId(st, p.id + "-c");
-    out.push({id: cid, cls, specs, kind: c.kind === "alt" ? "alt" : "main"});
-  }
-  return out;
+function cleanClass(cls) {
+  if (!has(CLASSES, cls)) throw new OpError(`Unknown class '${cls}'`);
+  return cls;
+}
+const specFor = (st, name, cls, want) =>
+  CLASSES[cls].includes(want) ? want
+    : CLASSES[cls].includes((st.specs || {})[name]) ? st.specs[name]
+    : DEFAULT_SPEC[cls];
+function remember(st, s) {
+  if (!s.char) return;
+  st.specs = st.specs || {};
+  st.specs[s.char] = s.spec;
 }
 
-function dropOrphanSlots(st) {
-  const valid = new Map();
-  for (const p of st.players) for (const c of p.chars) valid.set(p.id + "|" + c.id, c);
-  for (const g of st.groups) {
-    g.slots = g.slots.filter(s => valid.has(s.pid + "|" + s.cid));
-    for (const s of g.slots) {
-      const c = valid.get(s.pid + "|" + s.cid);
-      if (!c.specs.includes(s.spec)) s.spec = c.specs[0];
-    }
-    if (g.leader && !g.slots.some(s => s.pid === g.leader)) g.leader = null;
-  }
-}
-
-function assertFree(st, pid, cid) {
+// a guild character can be in one group at a time
+function assertFree(st, char, except) {
   for (const g of st.groups) for (const s of g.slots)
-    if (s.pid === pid && s.cid === cid) throw new OpError(`That character is already in ${g.name}`);
+    if (s !== except && s.char === char) throw new OpError(`${char} is already in ${g.name}`);
 }
 // Group size limits only the active raid; the bench/rotation list (slot.bench) is unlimited
 const activeCount = g => g.slots.filter(s => !s.bench).length;
@@ -90,6 +80,10 @@ function assertRoom(g) {
 }
 function setBenchFlag(s, bench) {
   if (bench) s.bench = true; else delete s.bench;
+}
+// the leader is a member's name: drop it when that member leaves the group
+function fixLeader(g) {
+  if (g.leader && !g.slots.some(s => slotName(s) === g.leader)) g.leader = null;
 }
 
 // Raid schedule of a group. days: weekdays as JS numbers (0 = Sunday … 6 = Saturday); time: "HH:MM"
@@ -121,45 +115,40 @@ function cleanSchedule(s) {
   };
 }
 
+// Is this a roster in the current format? (used before importing a backup)
+export function isCurrentState(st) {
+  return !!st && typeof st === "object" && !has(st, "players") && Array.isArray(st.groups)
+    && st.groups.every(g => Array.isArray(g.slots) && g.slots.every(s => (s.char || s.old) && has(CLASSES, s.cls)));
+}
+
 export function applyOp(st, op) {
   switch (op.op) {
-    case "addPlayer": {
-      const pid = newId(st, "p");
-      const p = {id: pid, name: cleanName(op.name), note: cleanNote(op.note), chars: []};
-      if (st.players.some(x => x.name.toLowerCase() === p.name.toLowerCase()))
-        throw new OpError("A player with that name already exists");
-      p.chars = cleanChars(p, op.chars, st);
-      if (!p.chars.length) throw new OpError("Add at least one class");
-      st.players.push(p);
-      break;
-    }
-    case "updatePlayer": {
-      const p = findPlayer(st, op.pid);
-      const name = cleanName(op.name);
-      if (st.players.some(x => x.name.toLowerCase() === name.toLowerCase() && x.id !== p.id))
-        throw new OpError("A player with that name already exists");
-      const chars = cleanChars(p, op.chars, st);
-      if (!chars.length) throw new OpError("Add at least one class");
-      p.name = name; p.note = cleanNote(op.note); p.chars = chars;
-      dropOrphanSlots(st);
-      break;
-    }
-    case "deletePlayer": {
-      const p = findPlayer(st, op.pid);
-      st.players.splice(st.players.indexOf(p), 1);
-      dropOrphanSlots(st);
-      break;
-    }
     case "assign": {
-      const p = findPlayer(st, op.pid);
-      const c = findChar(p, op.cid);
+      // a guild character into a group's raid or bench. op: {gid, char, cls, spec?, bench?}
+      const char = cleanName(op.char), cls = cleanClass(op.cls);
+      if (cls === "Unknown") throw new OpError("Unknown class");
       const g = findGroup(st, op.gid);
-      assertFree(st, p.id, c.id);
+      assertFree(st, char);
       if (!op.bench) assertRoom(g);
-      const spec = c.specs.includes(op.spec) ? op.spec : c.specs[0];
-      const s = {id: newId(st, "s"), pid: p.id, cid: c.id, spec};
+      const s = {id: newId(st, "s"), char, cls, spec: specFor(st, char, cls, op.spec)};
       setBenchFlag(s, op.bench);
       g.slots.push(s);
+      remember(st, s);
+      break;
+    }
+    case "link": {
+      // point a member at a (different) guild character: resolves an old-list name, or fixes a wrong link.
+      // Keeps the slot's group, bench and leader. op: {sid, char, cls}
+      const [g, s] = findSlot(st, op.sid);
+      const char = cleanName(op.char), cls = cleanClass(op.cls);
+      if (cls === "Unknown") throw new OpError("Unknown class");
+      assertFree(st, char, s);
+      const wasLeader = g.leader && g.leader === slotName(s);
+      const spec = cls === s.cls ? s.spec : null;
+      delete s.old;
+      s.char = char; s.cls = cls; s.spec = specFor(st, char, cls, spec);
+      if (wasLeader) g.leader = char;
+      remember(st, s);
       break;
     }
     case "move": {
@@ -172,51 +161,34 @@ export function applyOp(st, op) {
       src.slots.splice(src.slots.indexOf(s), 1);
       setBenchFlag(s, bench);
       dst.slots.push(s);
-      dropOrphanSlots(st);
+      fixLeader(src);
       break;
     }
     case "unassign": {
       const [g, s] = findSlot(st, op.sid);
       g.slots.splice(g.slots.indexOf(s), 1);
-      dropOrphanSlots(st);
+      fixLeader(g);
       break;
     }
     case "setSpec": {
-      // Change what a drafted player brings to this raid: any class/spec. The class is
-      // added to the player's profile (as an alt) and the spec to that class if new.
+      // the spec a member plays in this raid. A guild character's class is fixed; an old-list entry may also
+      // change class (op.cls), since the old list could be wrong.
       const [, s] = findSlot(st, op.sid);
-      const p = findPlayer(st, s.pid);
-      const cls = op.cls || findChar(p, s.cid).cls;
-      const spec = op.spec;
-      if (!has(CLASSES, cls) || !CLASSES[cls].includes(spec)) throw new OpError("Unknown class/spec");
-      const cur = findChar(p, s.cid);
-      let c = p.chars.find(c => c.cls === cls);
-      if (!c && cur.cls === "Unknown") {
-        // resolving a "?" placeholder: turn it into the real class instead of adding an alt
-        cur.cls = cls; cur.specs = [];
-        c = cur;
-      } else if (!c) {
-        c = {id: newId(st, p.id + "-c"), cls, specs: [], kind: "alt"};
-        p.chars.push(c);
-      } else if (c.id !== s.cid) {
-        assertFree(st, p.id, c.id);
-      }
-      if (!c.specs.includes(spec)) c.specs.push(spec);
-      s.cid = c.id; s.spec = spec;
-      // a "?" placeholder left behind (player switched to a class they already had) is dropped
-      if (cur !== c && cur.cls === "Unknown") p.chars.splice(p.chars.indexOf(cur), 1);
+      const cls = s.old && op.cls ? cleanClass(op.cls) : s.cls;
+      if (!CLASSES[cls].includes(op.spec)) throw new OpError("Unknown spec");
+      s.cls = cls; s.spec = op.spec;
+      remember(st, s);
       break;
     }
     case "setLeader": {
       const g = findGroup(st, op.gid);
-      const pid = op.pid;
-      if (pid) {
-        findPlayer(st, pid);
-        if (!g.slots.some(s => s.pid === pid)) throw new OpError("The leader has to be in the group");
+      const name = op.name || null;
+      if (name) {
+        if (!g.slots.some(s => slotName(s) === name)) throw new OpError("The leader has to be in the group");
         for (const other of st.groups)
-          if (other !== g && other.leader === pid) throw new OpError(`Already leading ${other.name}`);
+          if (other !== g && other.leader === name) throw new OpError(`Already leading ${other.name}`);
       }
-      g.leader = pid || null;
+      g.leader = name;
       break;
     }
     case "updateGroup": {
@@ -237,7 +209,7 @@ export function applyOp(st, op) {
       break;
     }
     case "deleteGroup": {
-      // its players simply go back to the Players list
+      // its members simply go back to the Players list
       const g = findGroup(st, op.gid);
       st.groups.splice(st.groups.indexOf(g), 1);
       break;

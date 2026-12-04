@@ -21,6 +21,28 @@ python tools/officer_keys.py --sa <service-account.json> revoke "Name"
 New keys are appended to `officer-keys.txt` (git-ignored) for handing out.
 Needs Firebase Authentication with the **Anonymous** sign-in provider enabled.
 
+## Players: guild characters
+The Players list is the guild's in-game characters from the latest guild sync, not a hand-kept list. Two views:
+- **Guild characters** – every character by class, with its guild rank, and its level if it isn't 60.
+- **Discord names** – each Discord member matched to a character, with all their characters. Alts are Alt-rank
+  characters whose **officer note names the main** ("Alt of Vex Malice", or just "Vex Malice"); they join their
+  main's Discord member. Characters not matched to a Discord name are only in Guild characters.
+
+Groups store characters by name (`docs/ops.js` has the format). A group member that was on the old spreadsheet list but
+matches no guild character is kept as an **old name** entry: officers link it with 🔗 (search by character or Discord
+name) or by dropping a character on it. A character missing from a later guild export shows "not in guild".
+
+**After each guild sync** (in game `/hys export`, `/reload`, then the Hysteria addon's `tools/align.py` and
+`tools/publish_matching.py`), publish the list:
+```
+D:\Work\hysteria-bot\.venv\Scripts\python tools/publish_guild.py --env-file D:\Work\hysteria-bot\.env
+```
+It writes Firestore `guild/roster` (public: name, class, level, rank, an alt's main and the matched Discord name; never
+notes or Discord IDs) and lists the Alt-rank characters whose officer note names no main. `--dry-run` checks first.
+
+`tools/migrate_roster.py` did the one-time switch from the old player list (a dry run lists every member and what it
+became; see its header). It also converts an old backup: `--input <backup file> --out converted.json`.
+
 ## Raid schedule
 `docs/schedule.html` (linked from the roster header): one card per group with its raid days, start time
 (as Raid-Helper reads it), event title/description, Discord channel ID and 5 picture links (one marked as the event
@@ -39,14 +61,16 @@ must be running; requests made while it is offline wait for it.
 - `docs/schedule.html` – per-group raid days, event picture and Discord channel
 - `docs/ops.js` – roster rules (assign, move, leaders, specs…); every change runs in a Firestore transaction
 - `docs/firebase-config.js` – Firebase web config (public by design)
-- `docs/seed.json` – starting roster, used only if the Firestore document doesn't exist yet
+- `tools/publish_guild.py` – publishes the guild's characters after a guild sync
 - `firestore.rules` – security rules (paste into Firebase console → Firestore → Rules → Publish)
 
 ## Data & backups
-- Roster: Firestore document `rosters/main` (`version`, `state`).
+- Roster: Firestore document `rosters/main` (`version`, `schema`, `state`). The rules accept only `schema` 2 (the
+  guild-character format), so a page still running older code can't write.
 - The previous 50 versions: `rosters/main/backups/0..49` (slot = version % 50).
   To restore one, open the page, press F12 and run in the console:
-  `rosterAdmin.importState(<state object from the backup>)`
+  `rosterAdmin.importState(<state object from the backup>)` (a backup from before the guild-character switch
+  must be converted with `tools/migrate_roster.py --input` first)
 - Local copy: `python tools/backup_roster.py` saves the live roster to `backups/roster-<date>-<time>-v<version>.json`
   (read-only, git-ignored). Restore the same way, using the file's `state`.
 
