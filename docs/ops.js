@@ -86,6 +86,21 @@ function fixLeader(g) {
   if (g.leader && !g.slots.some(s => slotName(s) === g.leader)) g.leader = null;
 }
 
+// Two slots exchange who is in them (character or old name, class, spec); each slot keeps its place and bench flag.
+// keepLeader: the first slot's leadership stays with that slot (a link: it is the same raider, relinked).
+const IDENTITY = ["char", "old", "cls", "spec"];
+function swapMembers(ga, a, gb, b, keepLeader) {
+  const wasLeader = ga.leader && ga.leader === slotName(a);
+  for (const k of IDENTITY) {
+    const t = a[k];
+    if (b[k] === undefined) delete a[k]; else a[k] = b[k];
+    if (t === undefined) delete b[k]; else b[k] = t;
+  }
+  if (ga === gb) return;
+  if (keepLeader && wasLeader) ga.leader = slotName(a);
+  fixLeader(ga); fixLeader(gb);
+}
+
 // Raid schedule of a group. days: weekdays as JS numbers (0 = Sunday … 6 = Saturday); time: "HH:MM"
 // server time; images: 5 slots of https links (or ""), image: index of the one used for events;
 // channelId: the Discord channel the events / calendar go to.
@@ -138,17 +153,25 @@ export function applyOp(st, op) {
     }
     case "link": {
       // point a member at a (different) guild character: resolves an old-list name, or fixes a wrong link.
-      // Keeps the slot's group, bench and leader. op: {sid, char, cls}
+      // Keeps the slot's group, bench and leader. If that character is already drafted elsewhere, the two swap:
+      // it comes here, and this slot's member takes its place. op: {sid, char, cls}
       const [g, s] = findSlot(st, op.sid);
       const char = cleanName(op.char), cls = cleanClass(op.cls);
       if (cls === "Unknown") throw new OpError("Unknown class");
-      assertFree(st, char, s);
+      const other = st.groups.flatMap(gg => gg.slots.map(x => [gg, x])).find(([, x]) => x !== s && x.char === char);
+      if (other) { swapMembers(g, s, other[0], other[1], true); remember(st, s); remember(st, other[1]); break; }
       const wasLeader = g.leader && g.leader === slotName(s);
       const spec = cls === s.cls ? s.spec : null;
       delete s.old;
       s.char = char; s.cls = cls; s.spec = specFor(st, char, cls, spec);
       if (wasLeader) g.leader = char;
       remember(st, s);
+      break;
+    }
+    case "swap": {
+      // two drafted members trade places (group and raid/bench). A raid leader who leaves their group stops leading it.
+      const [ga, a] = findSlot(st, op.sid), [gb, b] = findSlot(st, op.sid2);
+      if (a !== b) swapMembers(ga, a, gb, b, false);
       break;
     }
     case "move": {

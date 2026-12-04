@@ -31,6 +31,9 @@ The Players list is the guild's in-game characters from the latest guild sync, n
 Groups store characters by name (`docs/ops.js` has the format). A group member that was on the old spreadsheet list but
 matches no guild character is kept as an **old name** entry: officers link it with 🔗 (search by character or Discord
 name) or by dropping a character on it. A character missing from a later guild export shows "not in guild".
+Swapping: drop a character (from either Players view) onto a group member, or pick one in 🔗, and if it is already
+drafted the two trade places; drag a member onto another member to swap them. A raid leader who leaves their group
+stops leading it.
 
 **After each guild sync** (in game `/hys export`, `/reload`, then the Hysteria addon's `tools/align.py` and
 `tools/publish_matching.py`), publish the list:

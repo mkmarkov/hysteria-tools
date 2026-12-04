@@ -658,7 +658,7 @@ function renderBench() {
 function charRow(c, where, q, inPerson) {
   const spec = (S.specs || {})[c.name], role = spec && CLASSES[c.cls].includes(spec) ? roleOf(c.cls, spec) : null;
   const at = where && where.g.name + (where.s.bench ? " (bench)" : "");
-  return el("div", {class:"ch" + (where ? " placed" : "") + (inPerson ? " sub" : ""), draggable: canEdit() && !where ? "true" : false,
+  return el("div", {class:"ch" + (where ? " placed" : "") + (inPerson ? " sub" : ""), draggable: canEdit() ? "true" : false,
       title: charTip(c, at && "In " + at), ondragstart: e => dragData(e, {t:"char", char:c.name, cls:c.cls})},
     el("span", {class:"role " + (role || "none"), title: role ? `${spec} (last used)` : "No spec used yet"}),
     classIcon(c.cls),
@@ -894,18 +894,20 @@ function renderSlot(g, x, dup) {
         onclick: () => op({op:"move", sid:s.id, gid:g.id, bench: !s.bench})}, s.bench ? "⇡" : "⇣"),
       el("button", {class:"icon", title:"Remove from group", onclick: () => op({op:"unassign", sid:s.id})}, "✕")));
   // drop a character from the Players list onto a flagged member to link it
-  if (flagged || gone) {
-    row.addEventListener("dragover", e => { if (canEdit()) { e.preventDefault(); e.stopPropagation(); row.classList.add("linkdrop"); } });
-    row.addEventListener("dragleave", () => row.classList.remove("linkdrop"));
-    row.addEventListener("drop", e => {
-      row.classList.remove("linkdrop");
-      let d; try { d = JSON.parse(e.dataTransfer.getData("text/plain")); } catch (_) { return; }
-      if (!canEdit() || d.t !== "char") return; // anything else falls through to the group
-      e.preventDefault(); e.stopPropagation();
-      row.closest(".col")?.classList.remove("drop");
-      op({op:"link", sid:s.id, char:d.char, cls:d.cls});
-    });
-  }
+  // drop onto a member: a character from the Players list replaces it (swapping if that character is drafted
+  // elsewhere); another member dragged here swaps places with it
+  row.addEventListener("dragover", e => { if (canEdit()) { e.preventDefault(); e.stopPropagation(); row.classList.add("linkdrop"); } });
+  row.addEventListener("dragleave", () => row.classList.remove("linkdrop"));
+  row.addEventListener("drop", e => {
+    row.classList.remove("linkdrop");
+    let d; try { d = JSON.parse(e.dataTransfer.getData("text/plain")); } catch (_) { return; }
+    if (!canEdit()) return;
+    e.preventDefault(); e.stopPropagation();
+    row.closest(".col")?.classList.remove("drop");
+    row.closest(".col")?.querySelectorAll(".benchzone.drop").forEach(z => z.classList.remove("drop"));
+    if (d.t === "char") op({op:"link", sid:s.id, char:d.char, cls:d.cls});
+    else if (d.t === "slot" && d.sid !== s.id) op({op:"swap", sid:d.sid, sid2:s.id});
+  });
   return row;
 }
 
@@ -926,7 +928,10 @@ function wireDrop(col) {
     let d; try { d = JSON.parse(e.dataTransfer.getData("text/plain")); } catch(_) { return; }
     const target = col.dataset.drop;
     if (target === "bench") { if (d.t === "slot") op({op:"unassign", sid:d.sid}); return; }
-    if (d.t === "char") op({op:"assign", char:d.char, cls:d.cls, gid:target, bench});
+    // a character already drafted somewhere moves here instead
+    const at = d.t === "char" && placement().get(d.char);
+    if (at) op({op:"move", sid:at.s.id, gid:target, bench});
+    else if (d.t === "char") op({op:"assign", char:d.char, cls:d.cls, gid:target, bench});
     else if (d.t === "slot") op({op:"move", sid:d.sid, gid:target, bench});
   });
 }
@@ -977,7 +982,7 @@ function openLink(s) {
   const name = slotName(s);
   $("#linkTitle").textContent = s.old ? `Link “${name}”` : `Change ${name}`;
   $("#linkInfo").textContent = (s.old ? `“${name}” is from the old player list (${s.cls === "Unknown" ? "class unknown" : s.cls}). ` : "")
-    + "Pick the guild character. The spec, bench and raid leader are kept.";
+    + "Pick the guild character. The spec, bench and raid leader are kept. Picking one already in a group swaps the two.";
   $("#linkSearch").value = s.old ? name.split(/[\s/]+/)[0] : "";
   renderLinkList();
   $("#linkDlg").showModal();
@@ -988,11 +993,11 @@ function renderLinkList() {
   const rows = G.chars.filter(c => !q || c.key.includes(q))
     .sort((a, b) => (b.cls === s.cls) - (a.cls === s.cls) || b.level - a.level || a.name.localeCompare(b.name)).slice(0, 80);
   $("#linkList").replaceChildren(...rows.map(c => {
-    const where = pl.get(c.name), taken = where && where.s !== s;
-    return el("button", {type:"button", disabled: !!taken, title: charTip(c, taken && "Already in " + where.g.name),
+    const where = pl.get(c.name), taken = where && where.s !== s, self = where && where.s === s;
+    return el("button", {type:"button", disabled: !!self, title: charTip(c, taken && `In ${where.g.name}: picking it swaps the two`),
         onclick: async () => { if (await op({op:"link", sid:s.id, char:c.name, cls:c.cls})) $("#linkDlg").close(); }},
       classIcon(c.cls), el("span", {class:"name", style:`color:var(--${c.cls})`}, c.name), levelBadge(c), rankBadge(c),
-      el("span", {class:"who"}, taken ? "in " + where.g.name : c.person || ""));
+      el("span", {class:"who"}, self ? "this member" : taken ? `⇄ swap · ${where.g.name}${where.s.bench ? " (bench)" : ""}` : c.person || ""));
   }), ...(rows.length ? [] : [el("div", {class:"empty"}, "No guild character matches.")]));
 }
 $("#linkSearch").oninput = renderLinkList;
