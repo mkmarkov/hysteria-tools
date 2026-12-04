@@ -103,7 +103,8 @@ service cloud.firestore {
       allow write: if false;            // only the bot
     }
 
-    // Raid schedule (schedule.html): officers ask the bot to create or delete a group's Raid-Helper event for one date.
+    // Raid schedule (schedule.html): officers ask the bot to create or delete a group's Raid-Helper event for one date,
+    // check who signed up and send sign-up reminders.
     // The bot reads only type, gid and date (or the picture), and takes everything else from the saved roster.
     match /requests/{id} {
       allow get: if isOfficer();
@@ -112,9 +113,16 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.createdAt is number
         && request.resource.data.gid is string && request.resource.data.gid.size() <= 20
-        && ((request.resource.data.type in ['create_event', 'delete_event']
+        && ((request.resource.data.type in ['create_event', 'delete_event', 'signup_status']
              && request.resource.data.keys().hasOnly(['type', 'gid', 'date', 'status', 'createdAt', 'uid'])
              && request.resource.data.date is string && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'))
+          // a sign-up reminder: the bot sends it only to members of that group
+          || (request.resource.data.type == 'send_reminder'
+             && request.resource.data.keys().hasOnly(['type', 'gid', 'date', 'status', 'createdAt', 'uid', 'to', 'text', 'mode'])
+             && request.resource.data.date is string && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+             && request.resource.data.to is list && request.resource.data.to.size() <= 40
+             && request.resource.data.text is string && request.resource.data.text.size() <= 1500
+             && request.resource.data.mode in ['dm', 'channel'])
           // an event picture (base64 JPEG); the bot publishes it on the website and drops it from the request
           || (request.resource.data.type == 'upload_image'
              && request.resource.data.keys().hasOnly(['type', 'gid', 'data', 'status', 'createdAt', 'uid'])

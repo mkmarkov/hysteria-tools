@@ -66,6 +66,13 @@ in an `upload_image` request; the bot commits it to `docs/uploads/<group>-<hash>
 `GITHUB_TOKEN` with Contents write on this repo) and the slot gets its permanent GitHub Pages link, live in about a
 minute. Because the bot commits here, pull before pushing.
 
+Posted events also have **Sign-ups**: the bot (`signup_status`) reads the event's sign-ups from Raid-Helper and matches
+them to the group's characters through their Discord members (character links, the name matching, nicknames), and the
+page lists who signed up, who is absent or tentative and who hasn't signed up. Officers pick members (not signed up is
+pre-selected), edit the prepared reminder and send it (`send_reminder`) as a DM to each or as one message in the group's
+channel that mentions them. The bot only messages members of that group; characters with no Discord match can't be
+messaged (link them with `/officer link`).
+
 ## Files
 - `docs/index.html` – the app (UI)
 - `docs/schedule.html` – per-group raid days, event picture and Discord channel

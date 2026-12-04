@@ -18,7 +18,7 @@ button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);bord
 button:hover{border-color:#4a5262}
 button:disabled{opacity:.5;cursor:default}
 button.primary{background:#2a3b5c;border-color:#3d5687}
-input[type=text],input[type=time],textarea{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;min-width:0}
+select,input[type=text],input[type=time],textarea{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;min-width:0}
 input:disabled,textarea:disabled{opacity:.8}
 a{color:#8fb8ff}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
@@ -63,6 +63,18 @@ button.mini{padding:2px 8px;font-size:12px}
 .err{font-size:12px;color:var(--danger);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pill.off{color:var(--warn);border-color:#6b5230}
 .msg{grid-column:1/-1;max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:0;width:min(760px,96vw);max-height:92vh}
+dialog::backdrop{background:#000a}
+.dlg{display:flex;flex-direction:column;max-height:92vh}
+.dlg .dh{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center}
+.dlg .db{padding:10px 16px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.dlg .df{padding:10px 16px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.su{width:100%;border-collapse:collapse;font-size:13px}
+.su td{padding:4px 6px;border-bottom:1px solid #20242d;vertical-align:middle}
+.su tr.off td{opacity:.55}
+.tag{font-size:11px;padding:0 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.tag.yes{color:var(--ok);border-color:#2f6b40}.tag.no{color:var(--danger);border-color:#6b2f2f}.tag.maybe{color:var(--warn);border-color:#6b5230}
+.sum{display:flex;gap:6px;flex-wrap:wrap}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2b1e1e;border:1px solid #6b2f2f;color:#ffd0cc;padding:8px 14px;border-radius:8px;display:none;z-index:50;max-width:90vw}
 #toast.info{background:#1e2b22;border-color:#2f6b40;color:#d4f5dc}
 .ro .editonly{display:none!important}
@@ -80,6 +92,11 @@ button.mini{padding:2px 8px;font-size:12px}
 </header>
 <main id="app"><div class="msg">Loading…</div></main>
 <div id="toast"></div>
+<dialog id="suDlg"><div class="dlg">
+  <div class="dh"><b id="suTitle"></b><span class="spacer"></span><button id="suRefresh" class="mini">↻ Check again</button><button id="suClose" class="mini">✕</button></div>
+  <div class="db" id="suBody"></div>
+  <div class="df" id="suFoot"></div>
+</div></dialog>
 
 <script type="module">
 // Each raid group's schedule: its usual raid days and time, up to 5 event pictures (one selected), and the
@@ -203,7 +220,9 @@ function eventCell(g, s, d, past, dirty) {
     if (!officer) return link;
     const del = el("button", {class: "mini", title: "Delete this event in Discord (if it was already deleted there, just forget it so it can be posted again)",
       onclick: () => { if (confirm(`Delete ${g.name}'s event on ${fmtDate(d)}?`)) sendRequest("delete_event", g, date); }}, "Delete");
-    return el("span", {class: "row", style: "gap:6px"}, errBox, link, del);
+    const su = el("button", {class: "mini", title: "Who of the group has signed up, and remind the others",
+      onclick: () => openSignups(g, d)}, "Sign-ups");
+    return el("span", {class: "row", style: "gap:6px"}, errBox, link, su, del);
   }
   if (past || !officer) return "";
   const why = dirty ? "Save the schedule first" : !s.channelId ? "Set the Discord channel first" : !s.time ? "Set the start time first" : "";
@@ -211,6 +230,102 @@ function eventCell(g, s, d, past, dirty) {
     onclick: () => sendRequest("create_event", g, date)}, "Create event");
   return errBox ? el("span", {class: "row", style: "gap:6px"}, errBox, btn) : btn;
 }
+// ---------- sign-ups & reminders ----------
+// Ask the bot something (a requests/{id} document) and wait for its answer: resolves with the result.
+async function askBot(fields) {
+  if (window.schedulePreview?.fakeBot) return window.schedulePreview.fakeBot(fields);   // local testing only
+  const ref = await addDoc(collection(db, "requests"),
+    {...fields, status: "new", createdAt: Date.now() / 1000, uid: access.uid()});
+  return new Promise((resolve, reject) => {
+    const stop = onSnapshot(ref, snap => {
+      const r = snap.data(); if (!r) return;
+      if (r.status === "error") { stop(); reject(new Error(r.error || "the bot reported an error")); }
+      if (r.status === "done") { stop(); resolve(r.result || {}); }
+    }, err => reject(err));
+  });
+}
+const botError = e => e.code === "permission-denied" ? "not allowed (are the latest Firestore rules published?)" : (e.message || String(e));
+const COMING_NOT = ["Absence"], COMING_MAYBE = ["Tentative", "Late", "Bench"];
+function signupTag(m) {
+  if (!m.signup) return el("span", {class: "tag"}, m.discordId ? "✗ not signed up" : "not signed up · no Discord match");
+  const c = m.signup.className, sp = m.signup.specName;
+  if (COMING_NOT.includes(c)) return el("span", {class: "tag no"}, c);
+  if (COMING_MAYBE.includes(c)) return el("span", {class: "tag maybe"}, c);
+  return el("span", {class: "tag yes"}, "✓ " + c + (sp ? " · " + sp : ""));
+}
+function openSignups(g, d) {
+  const date = dateKey(d), ev = EVENTS.get(g.id + "_" + date), s = saved(g), dlg = $("#suDlg");
+  $("#suTitle").textContent = `${g.name} · ${fmtDate(d)}${s.time ? " " + s.time : ""} · sign-ups`;
+  const body = $("#suBody"), foot = $("#suFoot");
+  const picked = new Set();
+  let data = null;
+  const text = el("textarea", {maxlength: 1500, style: "min-height:80px",
+    value: `Hey! ${g.name} raids on ${fmtDate(d)}${s.time ? " at " + s.time : ""} and you haven't signed up yet. ` +
+      `Please sign up (or mark yourself absent) here: ${ev?.url || ""}`});
+  const mode = el("select", {}, el("option", {value: "dm"}, "Direct message to each"), el("option", {value: "channel"}, "One message in the group's channel, mentioning them"));
+  const sendBtn = el("button", {class: "primary", onclick: send}, "Send");
+  const note = el("span", {class: "small"});
+  function draw() {
+    if (!data) return;
+    const ms = data.members;
+    const n = k => ms.filter(k).length;
+    const signed = n(m => m.signup && !COMING_NOT.includes(m.signup.className));
+    const rows = ms.map(m => {
+      const can = !!m.discordId;
+      const box = el("input", {type: "checkbox", disabled: !can, checked: picked.has(m.discordId),
+        title: can ? "" : "No Discord member found for this character, so the bot can't message them",
+        onchange: e => { e.target.checked ? picked.add(m.discordId) : picked.delete(m.discordId); draw(); }});
+      return el("tr", {class: can ? "" : "off"},
+        el("td", {style: "width:24px"}, box),
+        el("td", {}, el("b", {}, m.name), " ", el("span", {class: "small"}, m.cls || ""), m.bench ? el("span", {class: "tag", style: "margin-left:6px"}, "bench") : ""),
+        el("td", {class: "small"}, m.discordName || (m.discordId ? "member " + m.discordId.slice(-4) : "—")),
+        el("td", {style: "text-align:right"}, signupTag(m)));
+    });
+    body.replaceChildren(
+      el("div", {class: "sum"},
+        el("span", {class: "tag yes"}, `${signed} signed up`),
+        el("span", {class: "tag no"}, `${n(m => m.signup && COMING_NOT.includes(m.signup.className))} absent`),
+        el("span", {class: "tag"}, `${n(m => !m.signup)} not signed up`),
+        el("span", {class: "small"}, `of ${ms.length} in the group · ${data.signups} sign-ups on the event`)),
+      el("div", {class: "row", style: "gap:6px"}, el("span", {class: "small"}, "Select:"),
+        el("button", {class: "mini", onclick: () => { picked.clear(); ms.filter(m => m.discordId && !m.signup).forEach(m => picked.add(m.discordId)); draw(); }}, "not signed up"),
+        el("button", {class: "mini", onclick: () => { ms.filter(m => m.discordId).forEach(m => picked.add(m.discordId)); draw(); }}, "everyone"),
+        el("button", {class: "mini", onclick: () => { picked.clear(); draw(); }}, "nobody")),
+      el("table", {class: "su"}, rows),
+      data.others.length ? el("div", {class: "small"}, el("b", {}, "Signed up but not in this group: "),
+        data.others.map(o => o.name + (o.className ? ` (${o.className})` : "")).join(", ")) : "",
+      el("div", {}, el("div", {class: "lbl"}, "Reminder"), text));
+    sendBtn.textContent = `Send to ${picked.size}`;
+    sendBtn.disabled = !picked.size;
+  }
+  async function load() {
+    data = null; picked.clear();
+    body.replaceChildren(el("div", {class: "small"}, botOnline() ? "Asking the bot…" : "Waiting for the bot (it looks offline)…"));
+    try {
+      data = await askBot({type: "signup_status", gid: g.id, date});
+      data.members.filter(m => m.discordId && !m.signup).forEach(m => picked.add(m.discordId));
+      draw();
+    } catch (e) { body.replaceChildren(el("div", {class: "err", style: "white-space:normal;max-width:none"}, "Couldn't check: " + botError(e))); }
+  }
+  async function send() {
+    const to = [...picked];
+    if (!confirm(`Send this reminder to ${to.length} member(s)?`)) return;
+    sendBtn.disabled = true; note.textContent = "Sending…";
+    try {
+      const r = await askBot({type: "send_reminder", gid: g.id, date, to, text: text.value, mode: mode.value});
+      const name = id => (data.members.find(m => m.discordId === id) || {}).name || id;
+      note.textContent = `Sent to ${r.sent.length}.` + (r.failed.length ? ` Couldn't DM ${r.failed.map(name).join(", ")} (they don't accept DMs): try the channel option for them.` : "");
+      toast(`Reminder sent to ${r.sent.length}`, true);
+      picked.clear(); r.failed.forEach(id => picked.add(id)); draw();
+    } catch (e) { note.textContent = "Not sent: " + botError(e); sendBtn.disabled = false; }
+  }
+  foot.replaceChildren(mode, sendBtn, note);
+  $("#suRefresh").onclick = load;
+  $("#suClose").onclick = () => dlg.close();
+  dlg.showModal();
+  load();
+}
+
 // ---------- picture upload ----------
 // The picture is shrunk to a JPEG here and sent to the bot (upload_image request), which publishes it on this
 // website (docs/uploads/, hysteria-bot uploads.py) and answers with its permanent link.
