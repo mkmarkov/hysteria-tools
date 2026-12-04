@@ -103,13 +103,13 @@ service cloud.firestore {
       allow write: if false;            // only the bot
     }
 
-    // Raid schedule (schedule.html): officers ask the bot to create a group's Raid-Helper event for one date.
+    // Raid schedule (schedule.html): officers ask the bot to create or delete a group's Raid-Helper event for one date.
     // The bot reads only type, gid and date, and takes everything else from the saved roster.
     match /requests/{id} {
       allow get: if isOfficer();
       allow create: if isOfficer()
         && request.resource.data.keys().hasOnly(['type', 'gid', 'date', 'status', 'createdAt', 'uid'])
-        && request.resource.data.type == 'create_event'
+        && request.resource.data.type in ['create_event', 'delete_event']
         && request.resource.data.status == 'new'
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.gid is string && request.resource.data.gid.size() <= 20

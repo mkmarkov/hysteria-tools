@@ -86,8 +86,9 @@ button.mini{padding:2px 8px;font-size:12px}
 // Discord channel its events / calendar go to. Stored on the group in the roster (rosters/main, op
 // "setSchedule" in ops.js), so it has the same officer-only editing, transactions and backups as the roster.
 // Everyone can view; officers edit after unlocking with their key (officer.js).
-// "Create event" asks the Discord bot (hysteria-bot, raidevents.py) through requests/{id}; the bot posts the
-// Raid-Helper event from the saved schedule and records it in raidEvents/{gid}_{date}, shown here as "Posted".
+// "Create event" / "Delete" ask the Discord bot (hysteria-bot, raidevents.py) through requests/{id}; the bot posts the
+// Raid-Helper event from the saved schedule and records it in raidEvents/{gid}_{date}, shown here as "Posted", or
+// deletes it and that record.
 import { firebaseConfig } from "./firebase-config.js";
 import { applyOp, OpError, IMAGE_SLOTS, MAX_RAID_DAYS, SCHEMA } from "./ops.js?v=2";
 import { officerAccess } from "./officer.js";
@@ -168,19 +169,24 @@ async function op(body) {
 }
 
 // ---------- events ----------
-async function createEvent(g, date) {
-  const id = g.id + "_" + date;
+// kind: "create_event" or "delete_event". The bot runs it and reports back on the request document.
+async function sendRequest(kind, g, date) {
+  const id = g.id + "_" + date, verb = kind === "create_event" ? "created" : "deleted";
   if (!officer) return;
-  REQS.set(id, {status: "new"}); refreshAll();
-  const fail = msg => { REQS.set(id, {status: "error", error: msg}); refreshAll(); toast("Event not created: " + msg); };
+  REQS.set(id, {kind, status: "new"}); refreshAll();
+  const fail = msg => { REQS.set(id, {kind, status: "error", error: msg}); refreshAll(); toast(`Event not ${verb}: ` + msg); };
   try {
     const ref = await addDoc(collection(db, "requests"),
-      {type: "create_event", gid: g.id, date, status: "new", createdAt: Date.now() / 1000, uid: access.uid()});
+      {type: kind, gid: g.id, date, status: "new", createdAt: Date.now() / 1000, uid: access.uid()});
     const stop = onSnapshot(ref, snap => {
       const r = snap.data(); if (!r) return;
       if (r.status === "error") { stop(); fail(r.error || "the bot reported an error"); return; }
-      REQS.set(id, {status: r.status});
-      if (r.status === "done") { stop(); toast(r.result?.existing ? "That event already exists" : `Event posted for ${g.name}`, true); }
+      REQS.set(id, {kind, status: r.status});
+      if (r.status === "done") {
+        stop(); REQS.delete(id);
+        toast(kind === "delete_event" ? (r.result?.gone ? `Removed: the event was already deleted in Discord` : `Event deleted for ${g.name}`)
+          : r.result?.existing ? "That event already exists" : `Event posted for ${g.name}`, true);
+      }
       refreshAll();
     }, err => fail(err.message));
   } catch (e) {
@@ -188,15 +194,22 @@ async function createEvent(g, date) {
   }
 }
 function eventCell(g, s, d, past, dirty) {
-  const id = g.id + "_" + dateKey(d), ev = EVENTS.get(id), rq = REQS.get(id);
-  if (ev) return el("a", {class: "posted", href: ev.url, target: "_blank", rel: "noopener", title: "Open the event in Discord"}, "✓ Posted");
-  if (rq && (rq.status === "new" || rq.status === "working"))
-    return el("span", {class: "small"}, botOnline() ? "Creating…" : "Queued · the bot is offline");
+  const date = dateKey(d), id = g.id + "_" + date, ev = EVENTS.get(id), rq = REQS.get(id);
+  const busy = rq && (rq.status === "new" || rq.status === "working");
+  const errBox = rq?.status === "error" ? el("span", {class: "err", title: rq.error}, "⚠ " + rq.error) : null;
+  if (busy) return el("span", {class: "small"}, !botOnline() ? "Queued · the bot is offline" : rq.kind === "delete_event" ? "Deleting…" : "Creating…");
+  if (ev) {
+    const link = el("a", {class: "posted", href: ev.url, target: "_blank", rel: "noopener", title: "Open the event in Discord"}, "✓ Posted");
+    if (!officer) return link;
+    const del = el("button", {class: "mini", title: "Delete this event in Discord (if it was already deleted there, just forget it so it can be posted again)",
+      onclick: () => { if (confirm(`Delete ${g.name}'s event on ${fmtDate(d)}?`)) sendRequest("delete_event", g, date); }}, "Delete");
+    return el("span", {class: "row", style: "gap:6px"}, errBox, link, del);
+  }
   if (past || !officer) return "";
   const why = dirty ? "Save the schedule first" : !s.channelId ? "Set the Discord channel first" : !s.time ? "Set the start time first" : "";
   const btn = el("button", {class: "mini", disabled: !!why, title: why || "Post this raid's Raid-Helper event in the group's channel",
-    onclick: () => createEvent(g, dateKey(d))}, "Create event");
-  return rq?.status === "error" ? el("span", {class: "row", style: "gap:6px"}, el("span", {class: "err", title: rq.error}, "⚠ " + rq.error), btn) : btn;
+    onclick: () => sendRequest("create_event", g, date)}, "Create event");
+  return errBox ? el("span", {class: "row", style: "gap:6px"}, errBox, btn) : btn;
 }
 function refreshAll() {
   for (const c of cards.values()) c.refresh?.();
