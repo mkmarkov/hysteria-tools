@@ -55,6 +55,13 @@ Each raid date (Day 1/2/3 of a lockout, at most 3 raid days) has a **Create even
 Raid-Helper event in the group's channel using the group's *saved* schedule, and records it in `raidEvents/{gid}_{date}`,
 which the page shows as "✓ Posted" (one event per group and date). The bot needs `RAIDHELPER_API_KEY` in its `.env` and
 must be running; requests made while it is offline wait for it.
+Posted events have a **Delete** button (a `delete_event` request): the bot deletes the event in Raid-Helper and its
+`raidEvents` record, so the date can be posted again (an event already deleted in Discord just loses its record).
+
+Picture slots have an **Upload** button: the page shrinks the picture to a JPEG (at most 1280 px, about 640 KB) and sends it
+in an `upload_image` request; the bot commits it to `docs/uploads/<group>-<hash>.jpg` in this repository (it needs a
+`GITHUB_TOKEN` with Contents write on this repo) and the slot gets its permanent GitHub Pages link, live in about a
+minute. Because the bot commits here, pull before pushing.
 
 ## Files
 - `docs/index.html` – the app (UI)

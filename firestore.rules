@@ -104,17 +104,21 @@ service cloud.firestore {
     }
 
     // Raid schedule (schedule.html): officers ask the bot to create or delete a group's Raid-Helper event for one date.
-    // The bot reads only type, gid and date, and takes everything else from the saved roster.
+    // The bot reads only type, gid and date (or the picture), and takes everything else from the saved roster.
     match /requests/{id} {
       allow get: if isOfficer();
       allow create: if isOfficer()
-        && request.resource.data.keys().hasOnly(['type', 'gid', 'date', 'status', 'createdAt', 'uid'])
-        && request.resource.data.type in ['create_event', 'delete_event']
         && request.resource.data.status == 'new'
         && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt is number
         && request.resource.data.gid is string && request.resource.data.gid.size() <= 20
-        && request.resource.data.date is string && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
-        && request.resource.data.createdAt is number;
+        && ((request.resource.data.type in ['create_event', 'delete_event']
+             && request.resource.data.keys().hasOnly(['type', 'gid', 'date', 'status', 'createdAt', 'uid'])
+             && request.resource.data.date is string && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'))
+          // an event picture (base64 JPEG); the bot publishes it on the website and drops it from the request
+          || (request.resource.data.type == 'upload_image'
+             && request.resource.data.keys().hasOnly(['type', 'gid', 'data', 'status', 'createdAt', 'uid'])
+             && request.resource.data.data is string && request.resource.data.data.size() <= 950000));
       allow list, update, delete: if false;
     }
     // events the bot created (one per group and date); shown on the schedule page

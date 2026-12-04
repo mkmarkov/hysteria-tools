@@ -211,6 +211,43 @@ function eventCell(g, s, d, past, dirty) {
     onclick: () => sendRequest("create_event", g, date)}, "Create event");
   return errBox ? el("span", {class: "row", style: "gap:6px"}, errBox, btn) : btn;
 }
+// ---------- picture upload ----------
+// The picture is shrunk to a JPEG here and sent to the bot (upload_image request), which publishes it on this
+// website (docs/uploads/, hysteria-bot uploads.py) and answers with its permanent link.
+const FRESH = new Map();   // link -> when it was uploaded: GitHub Pages needs about a minute before it serves it
+const MAX_UPLOAD = 640000; // bytes of JPEG (the bot accepts up to 700 KB)
+function shrink(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let w = img.naturalWidth, h = img.naturalHeight;
+      const k = Math.min(1, 1280 / w, 1280 / h); w = Math.round(w * k); h = Math.round(h * k);
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+      for (const q of [0.88, 0.8, 0.7, 0.6, 0.5, 0.4]) {
+        const b64 = c.toDataURL("image/jpeg", q).split(",")[1];
+        if (b64.length * 3 / 4 <= MAX_UPLOAD) return resolve(b64);
+      }
+      reject(new Error("the picture is too big even after shrinking"));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("that file isn't a picture the browser can read")); };
+    img.src = url;
+  });
+}
+async function uploadPicture(g, file) {
+  const data = await shrink(file);
+  const ref = await addDoc(collection(db, "requests"),
+    {type: "upload_image", gid: g.id, data, status: "new", createdAt: Date.now() / 1000, uid: access.uid()});
+  return new Promise((resolve, reject) => {
+    const stop = onSnapshot(ref, snap => {
+      const r = snap.data(); if (!r) return;
+      if (r.status === "error") { stop(); reject(new Error(r.error || "the bot reported an error")); }
+      if (r.status === "done") { stop(); FRESH.set(r.result.url, Date.now()); resolve(r.result.url); }
+    }, err => reject(err));
+  });
+}
+
 function refreshAll() {
   for (const c of cards.values()) c.refresh?.();
   const b = $("#bot");
@@ -282,8 +319,11 @@ function buildCard(g) {
     imgGrid.replaceChildren(...s.images.map((u, i) => {
       const slot = el("div", {class: "slot" + (s.image === i && u ? " sel" : ""), title: u ? (s.image === i ? "Used for events" : (ro ? "" : "Click to use this picture")) : "Empty slot",
         onclick: () => { if (!ro && u) edit(x => { x.image = i; }); }}, el("span", {class: "n"}, String(i + 1)));
-      if (u) slot.append(el("img", {src: u, alt: "", loading: "lazy", referrerpolicy: "no-referrer",
-        onerror: e => { e.target.remove(); slot.classList.add("bad"); slot.append("can't load"); }}));
+      if (u) slot.append(el("img", {src: u, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onerror: e => {
+        // a just-uploaded picture isn't served yet: try again until GitHub Pages has published it
+        if (Date.now() - (FRESH.get(u) || 0) < 4 * 60e3) { setTimeout(() => { e.target.src = u + "?t=" + Date.now(); }, 15e3); return; }
+        e.target.remove(); slot.classList.add("bad"); slot.append("can't load");
+      }}));
       else slot.append(ro ? "" : "empty");
       return slot;
     }));
@@ -311,13 +351,29 @@ function buildCard(g) {
         oninput: e => edit(s => { s.description = e.target.value; })}))),
     el("div", {class: "sec"}, el("div", {class: "lbl"}, "Pictures", el("span", {style: "text-transform:none;letter-spacing:0"}, "· the highlighted one is used for events")),
       imgGrid,
-      el("div", {class: "imgedit editonly"}, s0.images.map((u, i) => el("div", {class: "row"}, el("span", {}, String(i + 1)),
-        el("input", {type: "text", placeholder: "https://… picture link", value: u, oninput: e => edit(s => {
-          s.images[i] = e.target.value.trim();
+      el("div", {class: "imgedit editonly"}, s0.images.map((u, i) => {
+        const setLink = v => edit(s => {
+          s.images[i] = v;
           if (s.images[i] && s.image == null) s.image = i;
           if (!s.images[i] && s.image === i) { const f = s.images.findIndex(Boolean); s.image = f < 0 ? null : f; }
-        })}))),
-        el("div", {class: "small"}, "Use permanent links (e.g. Imgur, Wowhead). Discord attachment links expire after a day.")),
+        });
+        const inp = el("input", {type: "text", placeholder: "https://… picture link, or Upload", value: u, oninput: e => setLink(e.target.value.trim())});
+        const file = el("input", {type: "file", accept: "image/*", style: "display:none", onchange: async e => {
+          const f = e.target.files[0]; e.target.value = "";
+          if (!f) return;
+          up.disabled = true; up.textContent = botOnline() ? "Uploading…" : "Waiting for the bot…";
+          try {
+            const url = await uploadPicture(g, f);
+            inp.value = url; setLink(url);
+            toast(`Picture ${i + 1} uploaded: press Save to keep it (it shows up in about a minute)`, true);
+          } catch (err) {
+            toast("Upload failed: " + (err.code === "permission-denied" ? "not allowed (are the latest Firestore rules published?)" : err.message));
+          } finally { up.disabled = false; up.textContent = "Upload"; }
+        }});
+        const up = el("button", {class: "mini", title: "Upload a picture from your computer; it is published on this website", onclick: () => file.click()}, "Upload");
+        return el("div", {class: "row"}, el("span", {}, String(i + 1)), inp, up, file);
+      }),
+        el("div", {class: "small"}, "Upload a picture, or paste a permanent link (e.g. Wowhead). Discord attachment links expire after a day.")),
       preview),
     el("div", {class: "foot editonly"}, el("span", {class: "spacer"}), discardBtn, saveBtn));
   card.refresh = refresh;
@@ -354,6 +410,7 @@ window.schedulePreview = (state, asOfficer = true, events = {}, reqs = {}, seen 
   REQS.clear(); for (const [k, v] of Object.entries(reqs)) REQS.set(k, v);
   render(); refreshAll();
 };
+window.schedulePreview.shrink = shrink;   // local testing: the picture the bot would receive
 </script>
 </body>
 </html>
