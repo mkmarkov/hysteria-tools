@@ -172,13 +172,30 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 @media (max-width:900px){
   header{padding:8px 12px;gap:8px}
   header>.grouptoggles>.small,#groupToggles,#benchToggle{display:none}
-  #mbar{display:flex;gap:6px;overflow-x:auto;padding:8px 12px;position:sticky;top:var(--hdr,56px);z-index:4;background:#12151b;border-bottom:1px solid var(--line);scrollbar-width:none}
-  #mbar::-webkit-scrollbar{display:none}
-  #mbar:empty{display:none}
-  #mbar button{flex:none;border-radius:999px;font-size:13px;padding:5px 12px;white-space:nowrap}
-  #mbar button span{display:block;max-width:16ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #mbar button.hid{opacity:.5;text-decoration:line-through}
-  #mbar button.on{background:#2a3b5c;border-color:#3d5687}
+  header>.grouptoggles,header>.spacer{display:none}
+  header{flex-wrap:nowrap}
+  h1{flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .status{flex:none}
+  #mbar{display:block;position:sticky;top:var(--hdr,56px);z-index:4;background:#12151b;border-bottom:1px solid var(--line)}
+  body:not([data-mview]) #mbar{display:none}
+  #mbtn{display:flex;align-items:center;gap:8px;width:100%;border:0;border-radius:0;background:transparent;padding:10px 12px;font-size:14px;text-align:left;position:relative;z-index:1}
+  #mbtn .mlab{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #mbtn .mcar{transition:transform .15s}
+  body.mopen #mbtn .mcar{transform:rotate(180deg)}
+  #mpanel{display:none;position:absolute;left:0;right:0;top:100%;z-index:1;max-height:calc(100vh - var(--hdr,56px) - 60px);max-height:calc(100dvh - var(--hdr,56px) - 60px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;background:#12151b;border-bottom:1px solid var(--line);padding:4px 12px 12px;box-shadow:0 12px 24px rgba(0,0,0,.5)}
+  body.mopen #mpanel{display:block}
+  body.mopen #mbar::before{content:"";position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:0;cursor:pointer}
+  body.mopen{overflow:hidden}
+  #mact>.mode.edit{color:var(--ok);border-color:#2f6b40}
+  body:not([data-mview]) header{flex-wrap:wrap}
+  .mhd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  #mview,#mact{display:flex;flex-wrap:wrap;gap:6px}
+  #mview button{border-radius:999px;font-size:13px;padding:5px 12px;max-width:100%}
+  #mview button span{display:block;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #mview button.hid{opacity:.5;text-decoration:line-through}
+  #mview button.on{background:#2a3b5c;border-color:#3d5687}
+  #mact>*{font-size:13px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel2);color:var(--text);text-decoration:none;max-width:100%}
+  #mact a{color:#8fb8ff}
   main{padding:8px}
   #groups .col.grp{display:none}
   #groups .col.grp.mshow,body[data-mview=all] #groups .col.grp{display:flex}
@@ -203,13 +220,21 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <span id="status" class="status"><span class="dot"></span><span id="statustxt">Loading…</span></span>
   <button id="modeBtn" class="mode" title="Officers: unlock editing with the officer key">🔒 View only · Officer unlock</button>
   <span class="spacer"></span>
-  <a href="bot.html" class="small editonly" style="color:#8fb8ff" title="Discord bot chat settings (officers)">Bot settings</a>
+  <a id="botLink" href="bot.html" class="small editonly" style="color:#8fb8ff" title="Discord bot chat settings (officers)">Bot settings</a>
   <a id="matchingLink" href="matching.html" class="small" style="display:none;color:#8fb8ff">Discord matching</a>
   <button id="benchToggle" class="chipbtn" title="Show / hide the Players list (only for you)">Players</button>
   <span class="grouptoggles"><span class="small">Show:</span><span id="groupToggles" class="grouptoggles"></span>
     <button id="addGroupBtn" class="chipbtn editonly" title="Create a new group for everyone">+ New group</button></span>
 </header>
-<nav id="mbar" aria-label="Choose what to show"></nav>
+<nav id="mbar" aria-label="Choose what to show">
+  <button id="mbtn" aria-expanded="false" aria-controls="mpanel"><span class="mlab"></span><span class="mcar">▾</span></button>
+  <div id="mpanel">
+    <div class="mhd"><span>View</span><button id="mclose">✕ Close</button></div>
+    <div id="mview"></div>
+    <div class="mhd"><span>Actions</span></div>
+    <div id="mact"></div>
+  </div>
+</nav>
 <main id="main">
   <section class="col" id="bench" data-drop="bench">
     <div class="colhead">
@@ -593,7 +618,7 @@ function renderGroups() {
   const cols = visible.map(renderGroup);
   // swap everything at once so the page never shrinks in between (that would jump the scroll to the top)
   box.replaceChildren(...(cols.length ? cols : [el("section", {class:"col allhidden"},
-    el("div", {class:"empty"}, S.groups.length ? (mq.matches ? "All groups are hidden — tap a dimmed group chip above to show it." : "All groups are hidden — use the Show buttons at the top.") : "No groups yet — click + New group at the top."))]));
+    el("div", {class:"empty"}, S.groups.length ? (mq.matches ? "All groups are hidden — open the menu above and tap a dimmed group to show it." : "All groups are hidden — use the Show buttons at the top.") : "No groups yet — click + New group at the top."))]));
   cols.forEach((col, i) => col.querySelector(".colbody").scrollTop = scroll[visible[i].id] || 0);
 }
 
@@ -942,26 +967,51 @@ function resolveView() {
 function setView(v) {
   mview = v;
   try { localStorage.setItem(MV_KEY, v); } catch (e) {}
+  setPanel(false);
   mobileSync(true);
   window.scrollTo(0, 0);
 }
+const mMoved = [];
+function mobileActions(on) {
+  if (on && !mMoved.length) {
+    ["#modeBtn", "#botLink", "#matchingLink", "#addGroupBtn"].forEach(q => {
+      const n = $(q);
+      if (!n) return;
+      mMoved.push({n, p:n.parentNode, next:n.nextSibling});
+      $("#mact").appendChild(n);
+    });
+  } else if (!on) {
+    while (mMoved.length) { const m = mMoved.pop(); m.p.insertBefore(m.n, m.next); }
+  }
+}
+function setPanel(open) {
+  document.body.classList.toggle("mopen", open);
+  $("#mbtn").setAttribute("aria-expanded", open);
+}
 function mobileSync(center) {
-  const bar = $("#mbar");
-  if (!S || !mq.matches) { document.body.removeAttribute("data-mview"); bar.replaceChildren(); return; }
-  const vis = visibleGroups(), cur = resolveView(), x = bar.scrollLeft;
+  if (!S || !mq.matches) {
+    document.body.removeAttribute("data-mview"); setPanel(false); mobileActions(false);
+    $("#mview").replaceChildren(); return;
+  }
+  mobileActions(true);
+  const vis = visibleGroups(), cur = resolveView(), bar = $("#mview");
   document.body.dataset.mview = cur;
+  const count = g => g.slots.filter(s => !s.bench && player(s.pid) && charOf(player(s.pid), s.cid)).length;
   const chip = (v, label, onTap) => el("button", {class:"chipbtn" + (v === cur ? " on" : ""), onclick: onTap || (() => setView(v))}, label);
   const gchip = (g, hid) => {
-    const n = g.slots.filter(s => !s.bench && player(s.pid) && charOf(player(s.pid), s.cid)).length;
-    const b = chip("g:" + g.id, el("span", {title:g.name}, `${g.name} ${n}/${g.size}`), hid ? () => { toggleGroup(g); setView("g:" + g.id); } : null);
+    const b = chip("g:" + g.id, el("span", {title:g.name}, `${g.name} ${count(g)}/${g.size}`), hid ? () => { toggleGroup(g); setView("g:" + g.id); } : null);
     if (hid) { b.classList.add("hid"); b.title = "Hidden group: tap to show it"; }
     return b;
   };
   bar.replaceChildren(...S.groups.map(g => gchip(g, isHidden(g))), chip("players", "Players"), chip("all", "All"));
-  bar.scrollLeft = x;
-  if (center === true) { const on = bar.querySelector(".on"); if (on) bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2; }
+  const cg = vis.find(x => "g:" + x.id === cur);
+  $("#mbtn .mlab").textContent = "☰  " + (cg ? `${cg.name} · ${count(cg)}/${cg.size}` : cur === "players" ? "Players" : "All groups");
   vis.forEach(g => { const c = $(`.col.grp[data-drop="${g.id}"]`); if (c) c.classList.toggle("mshow", "g:" + g.id === cur); });
 }
+$("#mbtn").addEventListener("click", () => setPanel(!document.body.classList.contains("mopen")));
+$("#mclose").addEventListener("click", () => setPanel(false));
+$("#mbar").addEventListener("click", e => { if (e.target === e.currentTarget) setPanel(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) setPanel(false); });
 const mqChange = () => mobileSync(true);
 mq.addEventListener ? mq.addEventListener("change", mqChange) : mq.addListener(mqChange);
 // swipe left/right on a group card = previous / next group (ignores vertical scrolls and touches on controls)
