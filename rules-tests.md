@@ -74,6 +74,8 @@ profession `{id, rank, max}`, times in range, source `self`, addonVersion `1.2.3
 | anon | get, list | any | allow |
 | officer | create | the valid document | allow |
 | officer 2 | update | an existing document | allow |
+| officer | update | existing document, reportedAt equal or newer | allow |
+| officer | update, upsert | existing document, reportedAt older | deny |
 | officer | create | class empty; name `Mary Ann` with id `mary_ann`; name `Élodie Marie` with id `c389lodie_marie` | allow |
 | officer | create | name `Aldor` with id `bori`; name `Mary Ann` with id `maryann` | deny |
 | officer | create | id `Aldor`, `a`, `aldor-x`, 73 characters | deny |
@@ -97,13 +99,14 @@ replaced one item, uploaderUid = own uid.
 | anon | get, list | any | allow |
 | officer | create | the valid record; or only the required fields | allow |
 | officer 2 | update | rev 2 over stored rev 1 | allow |
-| officer | update | rev 11 over rev 1; rev 1000 over rev 995 | allow |
-| officer | update | rev 12 over rev 1 (jump over 10); rev 1001 over 995 | deny |
+| officer | update | rev 12 over 1; 16 over 15; 900 over 16; 1000 over 995 | allow |
+| officer | update | rev 1001 over 995; 16 over 16 | deny |
 | officer | update | same rev with changed content; lower rev | deny |
 | officer | update | rev 2 with a different recordId | deny |
 | officer | create | same id again (REST documentId, or exists=false) | refused (409) |
 | officer | upsert | same id with rev 2 | allow |
-| officer | create | rev 11, 0, a double | deny |
+| officer | create | rev 15, 1000 | allow |
+| officer | create | rev 1001, 0, a double | deny |
 | officer | create | id `Loot_x`, `other_x`, `loot-x` | deny |
 | officer | create | id `loot_a/b` | refused (400) |
 | officer | create | winner with `/`, owner with U+0085, boss 61 characters, response 17, method `auto`, rcode 6 | deny |

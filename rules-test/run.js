@@ -191,6 +191,10 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   T('armory read by anyone', 'anon', 'get', 'armory', 'aldor', null, A, pre);
   T('armory list by anyone', 'anon', 'list', 'armory', '', null, A, pre);
   T('armory create by officer', 'off1', 'create', 'armory', 'aldor', a, A);
+  T('armory update with an older reportedAt', 'off1', 'update', 'armory', 'aldor', armory({ reportedAt: now - 10 }), D, pre);
+  T('armory update with an equal reportedAt', 'off1', 'update', 'armory', 'aldor', armory({ ilvl: 70 }), A, pre);
+  T('armory update with a newer reportedAt', 'off1', 'update', 'armory', 'aldor', armory({ reportedAt: now + 10 }), A, pre);
+  T('armory upsert over a newer report (older reportedAt)', 'off1', 'upsert', 'armory', 'aldor', armory({ reportedAt: now - 10 }), D, pre);
   T('armory update by another officer', 'off2', 'update', 'armory', 'aldor', armory({ ilvl: 60, uploaderUid: UIDS.off2 }), A, pre);
   T('armory empty class', 'off1', 'create', 'armory', 'aldor', armory({ class: '' }), A);
   T('armory name with a space', 'off1', 'create', 'armory', 'mary_ann', armory({ name: 'Mary Ann' }), A);
@@ -236,7 +240,10 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
     { recordId: l.recordId, rev: 1, t: l.t, winner: 'Aldor', owner: 'Bori', uploadedAt: now, uploaderUid: UIDS.off1 }, A);
   T('loot update rev 2 (stored 1)', 'off2', 'update', 'loot', LID, loot({ rev: 2, void: true, uploaderUid: UIDS.off2 }), A, pre);
   T('loot update rev 11 (stored 1)', 'off1', 'update', 'loot', LID, loot({ rev: 11 }), A, pre);
-  T('loot update rev 12 (stored 1, jump over 10)', 'off1', 'update', 'loot', LID, loot({ rev: 12 }), D, pre);
+  T('loot update rev 12 (stored 1)', 'off1', 'update', 'loot', LID, loot({ rev: 12 }), A, pre);
+  T('loot update 15 -> 16', 'off1', 'update', 'loot', LID, loot({ rev: 16 }), A, [['loot', LID, loot({ rev: 15 })]]);
+  T('loot update 16 -> 16', 'off1', 'update', 'loot', LID, loot({ rev: 16 }), D, [['loot', LID, loot({ rev: 16 })]]);
+  T('loot update 16 -> 900', 'off1', 'update', 'loot', LID, loot({ rev: 900 }), A, [['loot', LID, loot({ rev: 16 })]]);
   T('loot update same rev, changed content', 'off1', 'update', 'loot', LID, loot({ winner: 'Bori' }), D, pre);
   T('loot update lower rev', 'off1', 'update', 'loot', LID, loot({ rev: 1 }), D, [['loot', LID, loot({ rev: 5 })]]);
   T('loot update rev 1000 (stored 995)', 'off1', 'update', 'loot', LID, loot({ rev: 1000 }), A, [['loot', LID, loot({ rev: 995 })]]);
@@ -245,7 +252,9 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   T('loot created twice (second create, REST documentId)', 'off1', 'create', 'loot', LID, l, R, pre);
   T('loot created twice (create with exists=false, same rev)', 'off1', 'createx', 'loot', LID, l, R, pre);
   T('loot upsert over it with a higher rev', 'off1', 'upsert', 'loot', LID, loot({ rev: 2 }), A, pre);
-  T('loot create rev 11', 'off1', 'create', 'loot', LID, loot({ rev: 11 }), D);
+  T('loot create rev 15', 'off1', 'create', 'loot', LID, loot({ rev: 15 }), A);
+  T('loot create rev 1000', 'off1', 'create', 'loot', LID, loot({ rev: 1000 }), A);
+  T('loot create rev 1001', 'off1', 'create', 'loot', LID, loot({ rev: 1001 }), D);
   T('loot create rev 0', 'off1', 'create', 'loot', LID, loot({ rev: 0 }), D);
   T('loot create rev a double', 'off1', 'create', 'loot', LID, loot({ rev: new Dbl(1.5) }), D);
   for (const id of ['Loot_x', 'other_x', 'loot_a/b', 'loot-x']) T('loot bad id ' + id, 'off1', 'create', 'loot', id, l, id.includes('/') ? R : D);

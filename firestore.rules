@@ -304,6 +304,8 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if isOfficer()
         && character.matches('[a-z0-9_]{2,72}')
+        // an update never replaces a newer report with an older one
+        && (resource == null || request.resource.data.reportedAt >= resource.data.reportedAt)
         && request.resource.data.keys().hasOnly(['name', 'class', 'level', 'race', 'ilvl', 'items', 'profs',
              'reportedAt', 'confirmedAt', 'storedAt', 'source', 'addonVersion', 'uploadedAt', 'uploaderUid'])
         && request.resource.data.keys().hasAll(['name', 'class', 'level', 'race', 'ilvl', 'items', 'profs',
@@ -329,17 +331,15 @@ service cloud.firestore {
 
     // Loot awards, public: who got which item from which boss, and the winner's answer (`response`, e.g. need or greed).
     // Votes, notes and the other players' answers are not uploaded, so there is no private loot collection. Written by an
-    // officer's helper; a record is sent again with a higher revision `rev` when the award changes (void, replaced), at
-    // most 10 higher at a time. Never deleted. Clean-up after a leaked officer key: revoke the key, then an admin deletes
+    // officer's helper; a record is sent again with a higher revision `rev` (1 to 1000) when the award changes (void, replaced).
+    // Never deleted. Clean-up after a leaked officer key: revoke the key, then an admin deletes
     // or repairs the documents with that uploaderUid.
     match /loot/{id} {
       allow read: if true;
-      allow create: if isOfficer() && lootOk(id, request.resource.data)
-        && request.resource.data.rev <= 10;
+      allow create: if isOfficer() && lootOk(id, request.resource.data);
       allow update: if isOfficer() && lootOk(id, request.resource.data)
         && request.resource.data.recordId == resource.data.recordId
-        && request.resource.data.rev > resource.data.rev
-        && request.resource.data.rev <= resource.data.rev + 10;
+        && request.resource.data.rev > resource.data.rev;
       allow delete: if false;
     }
 
