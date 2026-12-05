@@ -14,7 +14,7 @@ export const AREAS = ["roster", "schedule", "events", "reminders", "pictures", "
 // the entry for a change; throws if the officer's name isn't known (then the change isn't saved either)
 export function auditEntry(access, area, action, text, extra = {}) {
   const who = access && access.name();
-  if (!who) throw new Error("Couldn't load your officer name for the audit log: reload the page");
+  if (!who) throw new Error("Unlock editing with your officer key (or reload the page): the audit log needs your officer name");
   return {at: serverTimestamp(), who, uid: access.uid(), area, action: String(action).slice(0, 40),
     text: String(text).slice(0, 600), ...extra};
 }
