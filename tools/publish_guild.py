@@ -6,11 +6,14 @@ tools/publish_matching.py). It reads the addon's two exports:
   data/matching.json       character -> Discord name (only "matched" and "identified" count, as in the bot)
 
 The document is public (anyone with the roster link can read it), so it holds only:
-  n name, c class, l level, r rank, m main (Alt-rank characters only), d Discord display name (if matched).
+  n name, c class, l level, r rank, m main (Alt-rank characters only), d Discord display name (if matched),
+  k 1 when the link is confirmed (matching status "matched" only; "identified" guesses get d but not k).
 Never the notes themselves, Discord IDs, match reasons or who exported.
 
 An Alt-rank character's main is read from its officer note: the note names the main character, either in full
 ("Alt of Vex Malice", "Vex Malice") or by first name if that is unambiguous ("Vex alt").
+Without a usable note, a confirmed alt (k) takes as its main the one non-Alt character with a confirmed link to the
+same Discord name; none or several means no main.
 
 Needs firebase-admin and a Firebase service-account file (the hysteria-bot project has both):
     D:\\Work\\hysteria-bot\\.venv\\Scripts\\python tools/publish_guild.py --env-file D:\\Work\\hysteria-bot\\.env
@@ -27,6 +30,7 @@ import unicodedata
 
 ADDON = r"D:\Games\World of Warcraft\_forever_\Interface\AddOns\Hysteria"
 MATCHED = ("matched", "identified")
+CONFIRMED = "matched"  # only this status counts as a confirmed link (k)
 CLASSES = {"WARRIOR", "WARLOCK", "MAGE", "PRIEST", "DRUID", "SHAMAN", "PALADIN", "ROGUE", "HUNTER"}
 MAX_BYTES = 900_000  # Firestore's document limit is 1 MiB
 # words in an officer note that never name the main
@@ -99,22 +103,43 @@ def build(addon):
             matching = json.load(f)
     except FileNotFoundError:
         matching = {"chars": []}
+    return build_doc(roster, matching)
+
+
+def build_doc(roster, matching):
+    """Pure part of build: (guild_roster dict, matching dict) -> (document, report)."""
     members = roster["members"]
     discord = {fold(c["char"]): c["discordName"] for c in matching.get("chars", [])
                if c.get("status") in MATCHED and c.get("discordName")}
+    confirmed = {fold(c["char"]): c["discordName"] for c in matching.get("chars", [])
+                 if c.get("status") == CONFIRMED and c.get("discordName")}
     by_full = {fold(m["name"]): m["name"] for m in members}
     by_first, rank_of = {}, {m["name"]: m["rank"] for m in members}
     for m in members:
         by_first.setdefault(fold(m["name"]).split(" ")[0], []).append(m["name"])
+    # confirmed non-Alt characters per Discord name: the possible mains for an alt without a note
+    mains_of = {}
+    for m in members:
+        d = confirmed.get(fold(m["name"]))
+        if d and m.get("rank") != "Alt":
+            mains_of.setdefault(fold(d), []).append(m["name"])
 
-    chars, alts, unresolved = [], 0, []
+    chars, alts, unresolved, by_note, by_link = [], 0, [], 0, 0
     for m in sorted(members, key=lambda m: fold(m["name"])):
         cls = str(m.get("class") or "").upper()
         c = {"n": m["name"], "c": cls.capitalize() if cls in CLASSES else "Unknown",
              "l": int(m.get("level") or 0), "r": m.get("rank") or ""}
+        k = confirmed.get(fold(m["name"]))
         if m.get("rank") == "Alt":
             alts += 1
             main = resolve_main(m.get("officer_note") or "", m["name"], by_full, by_first, rank_of)
+            if main:
+                by_note += 1
+            elif k:
+                hits = [n for n in mains_of.get(fold(k), []) if n != m["name"]]
+                if len(hits) == 1:
+                    main = hits[0]
+                    by_link += 1
             if main:
                 c["m"] = main
             else:
@@ -122,14 +147,18 @@ def build(addon):
         d = discord.get(fold(m["name"]))
         if d:
             c["d"] = d
+        if k:
+            c["k"] = 1
         chars.append(c)
 
     doc = {"guild": roster.get("guild", ""), "exportedAt": int(roster["exported_at"]) * 1000,
            "matchedAt": int(matching.get("updatedAt") or 0), "chars": chars}
     stale = matching.get("rosterExportedAt") and int(matching["rosterExportedAt"]) != doc["exportedAt"]
     report = {"chars": len(chars), "with Discord name": sum(1 for c in chars if "d" in c),
+              "confirmed links": sum(1 for c in chars if "k" in c),
               "level 60": sum(1 for c in chars if c["l"] >= 60), "alts": alts,
-              "alts linked to a main": alts - len(unresolved), "unresolved": unresolved,
+              "alts resolved by note": by_note, "alts resolved by Discord link": by_link,
+              "alts unresolved": len(unresolved), "unresolved": unresolved,
               "matching is from an older export": bool(stale)}
     return doc, report
 
@@ -162,7 +191,7 @@ def main():
         print(f"{k:34} {v}")
     print(f"{'document size':34} {size // 1024} KB")
     if unresolved:
-        print(f"Alt-rank characters whose officer note names no main ({len(unresolved)}): " + ", ".join(unresolved))
+        print(f"Alt-rank characters with no main (no note, no unique Discord link) ({len(unresolved)}): " + ", ".join(unresolved))
     if report["matching is from an older export"]:
         print("Note: data/matching.json was made from an older /hys export; run tools/align.py first for fresh Discord names.")
     if a.out:
