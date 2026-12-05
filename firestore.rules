@@ -11,8 +11,15 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/officerSessions/$(request.auth.uid))
         && exists(/databases/$(database)/documents/officerKeys/$(get(/databases/$(database)/documents/officerSessions/$(request.auth.uid)).data.key));
     }
+    // the officer's name (label) on the key this browser unlocked with; it already holds the key, so this reveals nothing
+    function officerName() {
+      return get(/databases/$(database)/documents/officerKeys/$(get(/databases/$(database)/documents/officerSessions/$(request.auth.uid)).data.key)).data.get('label', '?');
+    }
     match /officerKeys/{key} {
-      allow read, write: if false;
+      // a browser may read only the key it unlocked with (the page shows and logs the officer's name)
+      allow get: if request.auth != null
+        && get(/databases/$(database)/documents/officerSessions/$(request.auth.uid)).data.key == key;
+      allow list, write: if false;
     }
     match /officerSessions/{uid} {
       // a browser may read its own session only while its key is still valid: that is how a page checks it is unlocked
@@ -159,6 +166,24 @@ service cloud.firestore {
         && request.resource.data.by == request.auth.uid
         && request.resource.data.at == request.time;
     }
+    // Audit log (audit.html): one entry per change made on the site, written together with the change (docs/audit.js).
+    // Append-only: nobody can edit or delete an entry, and who / uid / at must be the real officer, browser and time.
+    // Officers only (entries name Discord members).
+    match /audit/{id} {
+      allow get, list: if isOfficer();
+      allow create: if isOfficer() && id.size() <= 40
+        && request.resource.data.keys().hasOnly(['at', 'who', 'uid', 'area', 'action', 'text', 'gid', 'version'])
+        && request.resource.data.at == request.time
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.who == officerName()
+        && request.resource.data.area in ['roster', 'schedule', 'events', 'reminders', 'pictures', 'matching', 'bot']
+        && request.resource.data.action is string && request.resource.data.action.size() <= 40
+        && request.resource.data.text is string && request.resource.data.text.size() <= 600
+        && (!('gid' in request.resource.data) || (request.resource.data.gid is string && request.resource.data.gid.size() <= 20))
+        && (!('version' in request.resource.data) || request.resource.data.version is int);
+      allow update, delete: if false;
+    }
+
     // everything else is closed
     match /{document=**} {
       allow read, write: if false;

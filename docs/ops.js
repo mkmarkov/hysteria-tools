@@ -136,6 +136,84 @@ export function isCurrentState(st) {
     && st.groups.every(g => Array.isArray(g.slots) && g.slots.every(s => (s.char || s.old) && has(CLASSES, s.cls)));
 }
 
+// A one-line, human summary of an op for the audit log, worked out from the roster BEFORE the op is applied
+// (names, not ids, so it still reads right after the members or groups are gone). {action, text, gid?}
+const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export function describeOp(st, op) {
+  const grp = gid => st.groups.find(g => g.id === gid);
+  const gname = gid => (grp(gid) || {name: "?"}).name;
+  const at = sid => { for (const g of st.groups) for (const s of g.slots) if (s.id === sid) return [g, s]; return [null, null]; };
+  const who = s => s ? `${slotName(s)} (${s.cls === "Unknown" ? "?" : s.cls})` : "?";
+  const place = (g, s) => `${g ? g.name : "?"}${s && s.bench ? " bench" : ""}`;
+  const r = (text, gid) => ({action: op.op, text, ...(gid ? {gid} : {})});
+  switch (op.op) {
+    case "assign":
+      return r(`Added ${op.char} (${op.cls}) to ${gname(op.gid)}${op.bench ? " bench" : ""}`, op.gid);
+    case "link": {
+      const [g, s] = at(op.sid);
+      let other = null;
+      for (const gg of st.groups) for (const x of gg.slots) if (x !== s && x.char === op.char) other = [gg, x];
+      if (other) return r(`Swapped ${who(s)} in ${place(g, s)} with ${who(other[1])} in ${place(...other)}`, g && g.id);
+      return r(s && s.old ? `Linked old name "${s.old}" to ${op.char} (${op.cls}) in ${place(g, s)}`
+                          : `Changed ${who(s)} to ${op.char} (${op.cls}) in ${place(g, s)}`, g && g.id);
+    }
+    case "swap": {
+      const [ga, a] = at(op.sid), [gb, b] = at(op.sid2);
+      return r(`Swapped ${who(a)} in ${place(ga, a)} with ${who(b)} in ${place(gb, b)}`, ga && ga.id);
+    }
+    case "move": {
+      const [g, s] = at(op.sid);
+      const dst = gname(op.gid);
+      if (g && g.id === op.gid) return r(`Moved ${who(s)} ${op.bench ? "to the bench" : "into the raid"} in ${dst}`, op.gid);
+      return r(`Moved ${who(s)} from ${place(g, s)} to ${dst}${op.bench ? " bench" : ""}`, op.gid);
+    }
+    case "unassign": {
+      const [g, s] = at(op.sid);
+      return r(`Removed ${who(s)} from ${place(g, s)}`, g && g.id);
+    }
+    case "setSpec": {
+      const [g, s] = at(op.sid);
+      const cls = op.cls && s && op.cls !== s.cls ? ` ${op.cls}` : "";
+      return r(`${s ? slotName(s) : "?"} in ${g ? g.name : "?"}: spec ${s ? s.spec : "?"} → ${op.spec}${cls}`, g && g.id);
+    }
+    case "setLeader": {
+      const g = grp(op.gid);
+      return r(op.name ? `Raid leader of ${gname(op.gid)}: ${op.name}${g && g.leader ? ` (was ${g.leader})` : ""}`
+                       : `Unset the raid leader of ${gname(op.gid)}${g && g.leader ? ` (was ${g.leader})` : ""}`, op.gid);
+    }
+    case "updateGroup": {
+      const g = grp(op.gid) || {};
+      const parts = [];
+      if (has(op, "name") && op.name !== g.name) parts.push(`renamed to ${op.name}`);
+      if (has(op, "size") && Number(op.size) !== g.size) parts.push(`size ${g.size} → ${op.size}`);
+      return r(`${g.name || "?"}: ${parts.join(", ") || "no change"}`, op.gid);
+    }
+    case "addGroup": return r(`Added group ${op.name}`);
+    case "deleteGroup": {
+      const g = grp(op.gid);
+      return r(`Deleted group ${gname(op.gid)}${g && g.slots.length ? ` (${g.slots.length} members went back to the list)` : ""}`);
+    }
+    case "clearGroup": {
+      const g = grp(op.gid);
+      return r(`Cleared ${gname(op.gid)} (${g ? g.slots.length : 0} members)`, op.gid);
+    }
+    case "setSchedule": {
+      const old = (grp(op.gid) || {}).schedule || {}, s = op.schedule || {};
+      const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const parts = [];
+      const days = [...new Set((s.days || []).map(Number))].sort((a, b) => a - b);
+      if (!same([...(old.days || [])].sort((a, b) => a - b), days)) parts.push(`days ${days.map(d => DAY[d]).join(", ") || "none"}`);
+      if ((old.time || "") !== (s.time || "")) parts.push(`time ${s.time || "none"}`);
+      if ((old.channelId || "") !== (s.channelId || "")) parts.push("channel");
+      if ((old.title || "") !== (s.title || "")) parts.push("title");
+      if ((old.description || "") !== (s.description || "")) parts.push("description");
+      if (!same(old.images || [], s.images || []) || (old.image ?? null) !== (s.image ?? null)) parts.push("pictures");
+      return r(`Schedule of ${gname(op.gid)}: ${parts.join(", ") || "saved, no change"}`, op.gid);
+    }
+    default: return r(op.op);
+  }
+}
+
 export function applyOp(st, op) {
   switch (op.op) {
     case "assign": {

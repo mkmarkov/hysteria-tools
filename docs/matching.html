@@ -94,8 +94,9 @@ button.primary{background:#2a3b5c;border-color:#3d5687}
 // apply them by Discord ID, so they reach the results at the next sync; until then the row shows them as pending.
 import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, collection, onSnapshot, setDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { officerAccess } from "./officer.js";
+import { getFirestore, doc, collection, onSnapshot, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { officerAccess } from "./officer.js?v=2";
+import { auditEntry, auditRef } from "./audit.js";
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -339,7 +340,12 @@ function openLink(char = "", name = "", joined = "") {
     data.at = serverTimestamp();
     busy(true);
     try {
-      await setDoc(doc(db, "linkEdits", editKey(c.char)), data);
+      // the link and its audit log entry are saved together
+      const b = writeBatch(db);
+      b.set(doc(db, "linkEdits", editKey(c.char)), data);
+      b.set(auditRef(db), auditEntry(access, "matching", discordName == null ? "unlink" : "link",
+        discordName == null ? `${c.char}: marked as not linked to any Discord member` : `Linked ${c.char} to Discord name ${discordName}`));
+      await b.commit();
       toast(discordName == null ? `${splitChar(c.char)[0]}: not linked (at next sync)` : `${splitChar(c.char)[0]} → ${discordName} (at next sync)`);
       closeLink();
     } catch (err) {
@@ -351,7 +357,13 @@ function openLink(char = "", name = "", joined = "") {
     const c = target();
     if (!c || !db) return;
     busy(true);
-    try { await deleteDoc(doc(db, "linkEdits", editKey(c.char))); toast("Officer link removed"); closeLink(); }
+    try {
+      const b = writeBatch(db);
+      b.delete(doc(db, "linkEdits", editKey(c.char)));
+      b.set(auditRef(db), auditEntry(access, "matching", "remove_link", `Removed the officer link of ${c.char} (automatic matching applies again)`));
+      await b.commit();
+      toast("Officer link removed"); closeLink();
+    }
     catch (err) { busy(false); toast("Not removed: " + err.message); }
   }}, "Remove officer link");
 

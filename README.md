@@ -79,9 +79,22 @@ pre-selected), edit the prepared reminder and send it (`send_reminder`) as a DM 
 channel that mentions them. The bot only messages members of that group; characters with no Discord match can't be
 messaged (link them with `/officer link`).
 
+## Audit log
+`audit.html` (officers only; linked as "Audit log" in the headers) lists every change made on the site, newest first:
+when, which officer, and a one-line summary with names, e.g. "Swapped A (Priest) in PRIME with B (Mage) in ILIQ".
+It covers roster edits, schedules, event / reminder / picture requests to the bot, officer Discord links on the
+matching page and bot settings. Filter by area or officer, search, and download what's shown as CSV.
+- Each entry (`audit/{id}`, written by `docs/audit.js`) is saved in the same transaction or batch as the change, so
+  there is no change without an entry. Roster entries are `audit/roster-v<version>` and carry the roster version, which
+  matches the rolling backups.
+- The rules make the log append-only (no edits or deletes) and check the officer name against the label of the
+  officer's key (`tools/officer_keys.py`), the browser's sign-in and the server time, so entries can't be forged.
+  A browser may read only the key document it unlocked with, to show and log that name.
+- Not logged: changes made with the service account (bot, `publish_guild.py`, `migrate_roster.py`, the Firebase console).
 ## Files
 - `docs/index.html` – the app (UI)
 - `docs/schedule.html` – per-group raid days, event picture and Discord channel
+- `docs/audit.html`, `docs/audit.js` – the audit log page, and the entries every page writes with its changes
 - `docs/ops.js` – roster rules (assign, move, leaders, specs…); every change runs in a Firestore transaction
 - `docs/firebase-config.js` – Firebase web config (public by design)
 - `tools/publish_guild.py` – publishes the guild's characters after a guild sync

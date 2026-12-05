@@ -249,6 +249,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <span class="spacer"></span>
   <a id="scheduleLink" href="schedule.html" class="small" style="color:#8fb8ff" title="Each group's raid days, next raid dates, event pictures and channel">Raid schedule</a>
   <a id="botLink" href="bot.html" class="small editonly" style="color:#8fb8ff" title="Discord bot chat settings (officers)">Bot settings</a>
+  <a id="auditLink" href="audit.html" class="small editonly" style="color:#8fb8ff" title="Every change made on the site: who, when, what (officers)">Audit log</a>
   <a id="matchingLink" href="matching.html" class="small" style="display:none;color:#8fb8ff">Discord matching</a>
   <button id="benchToggle" class="chipbtn" title="Show / hide the Players list (only for you)">Players</button>
   <span class="grouptoggles"><span class="small">Show:</span><span id="groupToggles" class="grouptoggles"></span>
@@ -324,10 +325,12 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 
 <script type="module">
 import { firebaseConfig } from "./firebase-config.js";
-import { applyOp, OpError, CLASSES, SCHEMA, slotName, isCurrentState } from "./ops.js?v=2";
+import { applyOp, describeOp, OpError, CLASSES, SCHEMA, slotName, isCurrentState } from "./ops.js?v=3";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { initializeFirestore, doc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { officerAccess } from "./officer.js";
+import { officerAccess } from "./officer.js?v=2";
+import { auditEntry, auditRef } from "./audit.js";
+let access = null; // officer sign-in (startAuth)
 
 const ROLE = {
   Warrior:{Protection:"tank"}, Paladin:{Protection:"tank",Holy:"heal"}, Druid:{"Feral (Tank)":"tank",Restoration:"heal"},
@@ -425,6 +428,7 @@ async function seedIfEmpty() {
     await runTransaction(db, async tx => {
       if ((await tx.get(ROSTER)).exists()) return;
       tx.set(ROSTER, {version: 1, schema: SCHEMA, state: {nextId: 0, groups: [], specs: {}}, updatedAt: serverTimestamp()});
+      tx.set(auditRef(db, "roster-v1"), auditEntry(access, "roster", "create", "Created an empty roster", {version: 1}));
     });
   } catch (e) { toast("Could not create the roster: " + e.message); }
 }
@@ -437,6 +441,8 @@ async function importState(state) {
     const cur = (await tx.get(ROSTER)).data();
     tx.set(ROSTER, {version: cur.version + 1, schema: SCHEMA, state, updatedAt: serverTimestamp()});
     tx.set(doc(db, "rosters", "main", "backups", String(cur.version % BACKUPS)), {version: cur.version, schema: SCHEMA, state: cur.state, savedAt: serverTimestamp()});
+    tx.set(auditRef(db, "roster-v" + (cur.version + 1)), auditEntry(access, "roster", "import",
+      `Replaced the whole roster with an imported snapshot (${state.groups.length} groups; before: v${cur.version})`, {version: cur.version + 1}));
   });
 }
 window.rosterAdmin = {importState};
@@ -470,9 +476,12 @@ async function op(body) {
       const cur = snap.data();
       if (cur.schema !== SCHEMA) throw new OpError("The roster format changed: reload the page");
       const st = structuredClone(cur.state);
+      const what = describeOp(cur.state, body); // names from before the change
       applyOp(st, body);
       tx.set(ROSTER, {version: cur.version + 1, schema: SCHEMA, state: st, updatedAt: serverTimestamp()});
       tx.set(doc(db, "rosters", "main", "backups", String(cur.version % BACKUPS)), {version: cur.version, schema: SCHEMA, state: cur.state, savedAt: serverTimestamp()});
+      tx.set(auditRef(db, "roster-v" + (cur.version + 1)),
+        auditEntry(access, "roster", what.action, what.text, {version: cur.version + 1, ...(what.gid ? {gid: what.gid} : {})}));
     });
     return true;
   } catch (e) {
@@ -498,7 +507,7 @@ function setOfficer(on) {
 }
 function startAuth() {
   if (!db) return;
-  const access = officerAccess(firebaseApp(), db);
+  access = officerAccess(firebaseApp(), db);
   access.watch(on => { if (!LOCAL) setOfficer(on); });
   $("#modeBtn").onclick = async () => {
     if (officer) {

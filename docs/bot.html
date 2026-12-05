@@ -68,6 +68,7 @@ textarea{width:100%;min-height:80px;font-family:ui-monospace,Consolas,monospace;
   <h1>Hysteria · Bot settings</h1>
   <span id="botState" class="pill">…</span>
   <span class="spacer"></span>
+  <a href="audit.html" class="small">Audit log</a>
   <a href="./" class="small">← Raid roster</a>
 </header>
 <main id="app"><div class="msg">Loading…</div></main>
@@ -79,8 +80,9 @@ textarea{width:100%;min-height:80px;font-family:ui-monospace,Consolas,monospace;
 // Access uses the roster's officer unlock (same Firebase sign-in); the Firestore rules enforce it.
 import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, onSnapshot, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { officerAccess } from "./officer.js";
+import { getFirestore, doc, onSnapshot, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { officerAccess } from "./officer.js?v=2";
+import { auditEntry, auditRef } from "./audit.js";
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -111,7 +113,14 @@ const OFFLINE_MS = 10 * 60 * 1000;
 const SNOWFLAKE = /^\d{17,20}$/;
 
 let STATUS = null, CHAT = {}, draft = {}, dirty = false, savedAt = 0, saving = false, saveNote = null;
-let db = null, CHAT_REF = null;
+let db = null, CHAT_REF = null, access = null;
+// a settings write and its audit log entry, saved together
+async function saveLogged(ref, data, action, text) {
+  const b = writeBatch(db);
+  b.set(ref, data);
+  b.set(auditRef(db), auditEntry(access, "bot", action, text));
+  await b.commit();
+}
 
 // value shown/used for a field: the draft override, else the bot's default
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -237,7 +246,9 @@ async function save() {
   saving = true; saveNote = null; render();
   try {
     savedAt = Date.now();
-    await setDoc(CHAT_REF, {...out, updatedAt: serverTimestamp()});
+    const changed = [...new Set([...Object.keys(out), ...Object.keys(CHAT)])].filter(k => !same(out[k], CHAT[k]));
+    await saveLogged(CHAT_REF, {...out, updatedAt: serverTimestamp()}, "chat_settings", "Bot chat settings: "
+      + (changed.map(k => `${k} ${has(out, k) ? fmt(out[k]) : "→ default"}`).join("; ") || "saved, no change"));
     draft = out; dirty = false;
     saveNote = el("div", {class: "banner warn"}, "Saved. Waiting for the bot to apply it (up to ~15 s)…");
   } catch (e) {
@@ -361,7 +372,8 @@ async function savePersona() {
   const rev = pBaseRev + 1;
   pSaving = true; personaNote(); updatePersona();
   try {
-    await setDoc(PERSONA_REF, {text: pel.text.value, rev, updatedAt: Date.now(), by: "site"});
+    await saveLogged(PERSONA_REF, {text: pel.text.value, rev, updatedAt: Date.now(), by: "site"}, "persona",
+      `Saved the bot persona as rev ${rev} (${pel.text.value.length} characters)`);
     pDirty = false; pBaseRev = rev; pSavedRev = rev;
     personaNote("warn", `Saved as rev ${rev}. Waiting for the bot to pick it up (up to ~15 s)…`);
   } catch (e) {
@@ -413,7 +425,8 @@ window.botPreview = (status, chat = {}, persona = null, history = []) => {
 
 const app = initializeApp(firebaseConfig);
 db = getFirestore(app);
-officerAccess(app, db).watch(start);
+access = officerAccess(app, db);
+access.watch(start);
 </script>
 </body>
 </html>

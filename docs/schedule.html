@@ -88,6 +88,7 @@ dialog::backdrop{background:#000a}
   <span id="bot" class="pill editonly" style="display:none"></span>
   <span class="small">Raid reset: Wednesday · times are in Raid-Helper's time zone (Bulgaria)</span>
   <span class="spacer"></span>
+  <a href="audit.html" class="small editonly">Audit log</a>
   <a href="./" class="small">← Raid roster</a>
 </header>
 <main id="app"><div class="msg">Loading…</div></main>
@@ -107,10 +108,11 @@ dialog::backdrop{background:#000a}
 // Raid-Helper event from the saved schedule and records it in raidEvents/{gid}_{date}, shown here as "Posted", or
 // deletes it and that record.
 import { firebaseConfig } from "./firebase-config.js";
-import { applyOp, OpError, IMAGE_SLOTS, MAX_RAID_DAYS, SCHEMA } from "./ops.js?v=2";
-import { officerAccess } from "./officer.js";
+import { applyOp, describeOp, OpError, IMAGE_SLOTS, MAX_RAID_DAYS, SCHEMA } from "./ops.js?v=3";
+import { auditEntry, auditRef } from "./audit.js";
+import { officerAccess } from "./officer.js?v=2";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { initializeFirestore, doc, collection, addDoc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, doc, collection, setDoc, writeBatch, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -174,15 +176,30 @@ async function op(body) {
       const snap = await tx.get(ROSTER);
       const cur = snap.data(), st = structuredClone(cur.state);
       if (cur.schema !== SCHEMA) throw new OpError("The roster format changed: reload the page");
+      const what = describeOp(cur.state, body); // names from before the change
       applyOp(st, body);
       tx.set(ROSTER, {version: cur.version + 1, schema: SCHEMA, state: st, updatedAt: serverTimestamp()});
       tx.set(doc(db, "rosters", "main", "backups", String(cur.version % 50)), {version: cur.version, schema: SCHEMA, state: cur.state, savedAt: serverTimestamp()});
+      tx.set(auditRef(db, "roster-v" + (cur.version + 1)), auditEntry(access, body.op === "setSchedule" ? "schedule" : "roster",
+        what.action, what.text, {version: cur.version + 1, ...(what.gid ? {gid: what.gid} : {})}));
     });
     return true;
   } catch (e) {
     toast(e instanceof OpError ? e.message : "Could not save: " + (e.message || e));
     return false;
   }
+}
+
+// A request for the bot (requests/{id}). log = [area, summary]: the request and its audit log entry are saved together.
+async function newRequest(fields, log) {
+  const ref = doc(collection(db, "requests"));
+  const data = {...fields, status: "new", createdAt: Date.now() / 1000, uid: access.uid()};
+  if (!log) { await setDoc(ref, data); return ref; }
+  const b = writeBatch(db);
+  b.set(ref, data);
+  b.set(auditRef(db), auditEntry(access, log[0], fields.type, log[1], {gid: fields.gid}));
+  await b.commit();
+  return ref;
 }
 
 // ---------- events ----------
@@ -193,8 +210,8 @@ async function sendRequest(kind, g, date) {
   REQS.set(id, {kind, status: "new"}); refreshAll();
   const fail = msg => { REQS.set(id, {kind, status: "error", error: msg}); refreshAll(); toast(`Event not ${verb}: ` + msg); };
   try {
-    const ref = await addDoc(collection(db, "requests"),
-      {type: kind, gid: g.id, date, status: "new", createdAt: Date.now() / 1000, uid: access.uid()});
+    const ref = await newRequest({type: kind, gid: g.id, date},
+      ["events", `Asked the bot to ${kind === "create_event" ? "post" : "delete"} ${g.name}'s event for ${date}`]);
     const stop = onSnapshot(ref, snap => {
       const r = snap.data(); if (!r) return;
       if (r.status === "error") { stop(); fail(r.error || "the bot reported an error"); return; }
@@ -232,10 +249,9 @@ function eventCell(g, s, d, past, dirty) {
 }
 // ---------- sign-ups & reminders ----------
 // Ask the bot something (a requests/{id} document) and wait for its answer: resolves with the result.
-async function askBot(fields) {
+async function askBot(fields, log) {
   if (window.schedulePreview?.fakeBot) return window.schedulePreview.fakeBot(fields);   // local testing only
-  const ref = await addDoc(collection(db, "requests"),
-    {...fields, status: "new", createdAt: Date.now() / 1000, uid: access.uid()});
+  const ref = await newRequest(fields, log);
   return new Promise((resolve, reject) => {
     const stop = onSnapshot(ref, snap => {
       const r = snap.data(); if (!r) return;
@@ -312,7 +328,9 @@ function openSignups(g, d) {
     if (!confirm(`Send this reminder to ${to.length} member(s)?`)) return;
     sendBtn.disabled = true; note.textContent = "Sending…";
     try {
-      const r = await askBot({type: "send_reminder", gid: g.id, date, to, text: text.value, mode: mode.value});
+      const r = await askBot({type: "send_reminder", gid: g.id, date, to, text: text.value, mode: mode.value},
+        ["reminders", `Sent a sign-up reminder for ${g.name}'s raid on ${date} to ${to.length} member(s) `
+          + (mode.value === "dm" ? "by DM" : "in the channel")]);
       const name = id => (data.members.find(m => m.discordId === id) || {}).name || id;
       note.textContent = `Sent to ${r.sent.length}.` + (r.failed.length ? ` Couldn't DM ${r.failed.map(name).join(", ")} (they don't accept DMs): try the channel option for them.` : "");
       toast(`Reminder sent to ${r.sent.length}`, true);
@@ -352,8 +370,7 @@ function shrink(file) {
 }
 async function uploadPicture(g, file) {
   const data = await shrink(file);
-  const ref = await addDoc(collection(db, "requests"),
-    {type: "upload_image", gid: g.id, data, status: "new", createdAt: Date.now() / 1000, uid: access.uid()});
+  const ref = await newRequest({type: "upload_image", gid: g.id, data}, ["pictures", `Uploaded an event picture for ${g.name}`]);
   return new Promise((resolve, reject) => {
     const stop = onSnapshot(ref, snap => {
       const r = snap.data(); if (!r) return;
