@@ -94,7 +94,10 @@ matching page and bot settings. Filter by area or officer, search, and download 
 ## Rules for the helper app's uploads
 - `requests/signup_...`: an officer's helper may create a sign-up request (created in game, read by the bot); the id stops duplicates.
 - `armory/{character}` (public read) and `loot/{id}` (public read, a record only moves to a higher revision): officers write gear and loot awards.
-- `attendance/{id}`: officers only, create only, at most 40 members. Test cases for all of these are in `rules-tests.md`.
+- If an officer key leaks: revoke it (`tools/officer_keys.py revoke`), then an admin deletes or repairs the armory and loot documents whose `uploaderUid` is that browser's uid. Attendance has no rule yet, so it stays closed.
+- Test the rules locally (needs Java 21 and the Firebase CLI; uses only the demo project, never the live one): from the repo root run
+  `firebase emulators:exec --config firebase.emulator.json --only firestore --project demo-hysteria "node rules-test/run.js"`.
+  Every case is listed in `rules-tests.md`; the run prints PASS or FAIL per case and exits non-zero on a failure.
 
 ## Files
 - `docs/index.html` – the app (UI)
