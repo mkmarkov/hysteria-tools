@@ -142,6 +142,23 @@ service cloud.firestore {
       allow get: if key.size() >= 32;
       allow list, write: if false;
     }
+    // Officers' links from matching.html: one document per character (id = the name in lower case), linking it to a
+    // Discord display name, or discordName null = "not linked". The addon's tools/pull_links.py reads them with the
+    // service account and applies them by Discord ID at the next sync. Officers only: they hold Discord names.
+    match /linkEdits/{key} {
+      allow read, delete: if isOfficer();
+      allow create, update: if isOfficer() && key.size() <= 64
+        && request.resource.data.keys().hasOnly(['char', 'discordName', 'joined', 'by', 'at'])
+        && request.resource.data.char is string && request.resource.data.char.size() > 0
+        && request.resource.data.char.size() <= 64
+        && (request.resource.data.discordName == null
+            || (request.resource.data.discordName is string && request.resource.data.discordName.size() > 0
+                && request.resource.data.discordName.size() <= 100))
+        && (!('joined' in request.resource.data)
+            || (request.resource.data.joined is string && request.resource.data.joined.size() <= 10))
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.at == request.time;
+    }
     // everything else is closed
     match /{document=**} {
       allow read, write: if false;

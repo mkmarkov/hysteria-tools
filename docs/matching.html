@@ -58,6 +58,17 @@ ul.plain li .small{float:right}
 ul.plain{list-style:none;margin:0;padding:6px 12px 12px;max-height:38vh;overflow:auto}
 ul.plain li{padding:2px 0;border-bottom:1px solid #20242d}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1e2b22;border:1px solid #2f6b40;color:#d4f5dc;padding:8px 14px;border-radius:8px;display:none;z-index:50}
+.lk{display:block;font-size:11px;color:var(--gold)}
+.lk.pending{color:var(--warn)}
+.lkbtn{padding:1px 6px;font-size:12px}
+ul.plain li.pick{cursor:pointer}
+ul.plain li.pick:hover{color:var(--gold)}
+button.primary{background:#2a3b5c;border-color:#3d5687}
+#dlg{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:40}
+#dlg .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;width:min(480px,94vw);display:flex;flex-direction:column;gap:10px}
+#dlg label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+#dlg .btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.warn{color:var(--warn);font-size:12px}
 @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}.hide-sm{display:none}}
 </style>
 </head>
@@ -66,18 +77,25 @@ ul.plain li{padding:2px 0;border-bottom:1px solid #20242d}
   <h1>Hysteria · Discord name matching</h1>
   <span id="updated" class="small"></span>
   <span class="spacer"></span>
+  <span id="officer" class="small"></span>
   <a href="./" class="small">← Raid roster</a>
 </header>
 <div id="app"><div class="msg">Loading…</div></div>
 <div id="toast"></div>
 
 <script type="module">
-// Read-only view of which guild characters are matched to a Discord member. The data is one Firestore
-// document, matching/<key>, written by the guild sync tools. <key> is a long random secret carried in
-// this page's link (#k=...): the Firestore rules allow reading it only by its exact key.
+// Which guild characters are matched to a Discord member. The data is one Firestore document,
+// matching/<key>, written by the guild sync tools. <key> is a long random secret carried in this page's
+// link (#k=...): the Firestore rules allow reading it only by its exact key.
+//
+// Officer links: an officer (unlocked with their key on the roster page) can link a character to a Discord
+// name, or mark it as not linked. Each one is a Firestore linkEdits/{character, lower case} document, which
+// only officers can read or write. The addon's tools pull them before matching (tools/pull_links.py) and
+// apply them by Discord ID, so they reach the results at the next sync; until then the row shows them as pending.
 import { firebaseConfig } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, collection, onSnapshot, setDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { officerAccess } from "./officer.js";
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -118,7 +136,15 @@ const CONF_RANK = {high: 3, medium: 2, low: 1};
 const confNum = c => typeof c === "number" ? (c <= 1 ? c * 100 : c) : CONF_RANK[String(c).toLowerCase()] ?? -1;
 
 let D = null;
-const view = {status: "", q: "", cls: "", sort: "status", dir: 1, newOnly: false};
+const view = {status: "", q: "", cls: "", sort: "status", dir: 1, newOnly: false, edited: false};
+
+// officer links (see the top of this script)
+let db = null, access = null, officer = false, edits = {}, editsErr = "";
+const editKey = ch => String(ch).trim().toLowerCase();
+const editOf = c => edits[editKey(c.char)];
+// has the last sync already applied this officer link?
+const applied = (c, e) => e.discordName == null ? c.status === "unmatched"
+  : c.discordName === e.discordName && (c.status === "matched" || c.status === "identified");
 
 // the key: from the link (#k=...) or remembered from an earlier visit on this browser
 const fromHash = new URLSearchParams(location.hash.slice(1)).get("k");
@@ -131,6 +157,7 @@ function rows() {
   const q = view.q.toLowerCase();
   const list = (D.chars || []).filter(c =>
     (!view.status || c.status === view.status) &&
+    (!view.edited || editOf(c)) &&
     (!view.cls || clsName(c.class) === view.cls) &&
     (!q || String(c.char).toLowerCase().includes(q) || String(c.discordName || "").toLowerCase().includes(q)));
   const key = {
@@ -157,6 +184,7 @@ function render() {
   const unmatchedNames = chars.filter(c => WHISPER.includes(c.status)).map(c => splitChar(c.char)[0]).sort((a, b) => a.localeCompare(b));
   const dUn = (D.discordUnmatched || []).map(m => typeof m === "object" && m ? m : {display: String(m)});
   const dShown = view.newOnly ? dUn.filter(m => m.new) : dUn;
+  const nEdited = chars.filter(editOf).length;
 
   const left = el("section", {class: "panel"},
     el("div", {class: "counts"},
@@ -168,6 +196,8 @@ function render() {
       el("button", {class: "chip" + (view.status ? "" : " on"), onclick: () => { view.status = ""; render(); }}, "All"),
       STATUSES.map(s => el("button", {class: "chip" + (view.status === s ? " on" : ""), title: STATUS_HELP[s], onclick: () => { view.status = s; render(); }},
         STATUS_LABEL[s] + " ", el("b", {}, String(n[s])))),
+      officer && nEdited ? el("button", {class: "chip" + (view.edited ? " on" : ""), title: "Characters with an officer link",
+        onclick: () => { view.edited = !view.edited; render(); }}, "Officer links ", el("b", {}, String(nEdited))) : null,
       el("input", {type: "text", id: "q", placeholder: "Search character or Discord name…", value: view.q, style: "flex:1;min-width:180px",
         oninput: e => { view.q = e.target.value; renderTable(); }}),
       el("select", {onchange: e => { view.cls = e.target.value; render(); }},
@@ -180,7 +210,7 @@ function render() {
   left.querySelector("#tablebox").append(el("table", {},
     el("thead", {}, el("tr", {}, th("char", "Character"), th("class", "Class", "hide-sm"), th("level", "Lvl", "hide-sm"),
       th("rank", "Rank", "hide-sm"), th("status", "Status"), th("discord", "Discord name"), th("confidence", "Conf.", "hide-sm"),
-      el("th", {class: "hide-sm"}, "Why"))),
+      el("th", {class: "hide-sm"}, "Why"), officer ? el("th", {}, "") : null)),
     el("tbody", {id: "tbody"})));
 
   const right = el("aside", {},
@@ -198,7 +228,9 @@ function render() {
         el("label", {class: "small", title: "Joined in the last 60 days"},
           el("input", {type: "checkbox", checked: view.newOnly, onchange: e => { view.newOnly = e.target.checked; render(); }}), " New only")),
       // newest first, as published
-      el("ul", {class: "plain"}, dShown.map(m => el("li", {title: m.reason || ""},
+      el("ul", {class: "plain"}, dShown.map(m => el("li", officer
+          ? {class: "pick", title: "Link a character to " + (m.display ?? ""), onclick: () => openLink("", String(m.display ?? ""), m.joined || "")}
+          : {title: m.reason || ""},
         String(m.display ?? ""), m.new ? el("span", {class: "newb"}, "new") : null,
         m.joined ? el("span", {class: "small"}, m.joined) : null)))) : null);
 
@@ -210,7 +242,7 @@ function render() {
 
 function renderTable(list = rows()) {
   const body = $("#tbody");
-  if (!list.length) { body.replaceChildren(el("tr", {}, el("td", {colspan: 8, class: "empty"}, "No characters match."))); return; }
+  if (!list.length) { body.replaceChildren(el("tr", {}, el("td", {colspan: officer ? 9 : 8, class: "empty"}, "No characters match."))); return; }
   body.replaceChildren(...list.map(c => {
     const [name, realm] = splitChar(c.char), cls = clsName(c.class);
     return el("tr", {},
@@ -222,10 +254,137 @@ function renderTable(list = rows()) {
       el("td", {class: "hide-sm"}, c.level ?? ""),
       el("td", {class: "hide-sm"}, c.rank ?? ""),
       el("td", {}, el("span", {class: "st " + c.status, title: STATUS_HELP[c.status] || ""}, STATUS_LABEL[c.status] || c.status || "")),
-      el("td", {}, c.discordName || ""),
+      el("td", {}, c.discordName || "", linkNote(c)),
       el("td", {class: "hide-sm"}, confText(c.confidence)),
-      el("td", {class: "reason hide-sm"}, c.reason || ""));
+      el("td", {class: "reason hide-sm"}, c.reason || ""),
+      officer ? el("td", {}, el("button", {class: "lkbtn", title: "Link to a Discord name", onclick: () => openLink(c.char)}, "🔗")) : null);
   }));
+}
+
+function linkNote(c) {
+  const e = editOf(c);
+  if (!e) return null;
+  const to = e.discordName == null ? "not linked" : e.discordName;
+  if (applied(c, e)) return el("span", {class: "lk", title: "Set by an officer on this page"}, "officer link");
+  // the sync tried it but the name fit no Discord member, or several (the Why column says which)
+  if (c.status === "review" && String(c.reason || "").startsWith("officer link on the website"))
+    return el("span", {class: "lk pending", title: "Fix the Discord name, or pick which member, with 🔗"},
+      "officer link → " + to + ": couldn't be applied");
+  return el("span", {class: "lk pending", title: "Saved; the results change after the next guild sync"}, "→ " + to + " · at next sync");
+}
+
+// every Discord name in the results: {display, joined: [join dates of the unmatched members of that name], chars: [its linked characters]}
+function discordNames() {
+  const m = new Map();
+  const get = name => m.get(name) || (m.set(name, {display: name, joined: [], chars: []}), m.get(name));
+  for (const u of D.discordUnmatched || []) {
+    const name = typeof u === "object" && u ? String(u.display ?? "") : String(u);
+    if (name) get(name).joined.push(typeof u === "object" && u ? u.joined || "" : "");
+  }
+  for (const c of D.chars || [])
+    if (c.discordName && (c.status === "matched" || c.status === "identified")) get(c.discordName).chars.push(splitChar(c.char)[0]);
+  return m;
+}
+
+function closeLink() { const d = $("#dlg"); if (d) d.remove(); }
+
+function openLink(char = "", name = "", joined = "") {
+  closeLink();
+  const cat = discordNames();
+  const byName = new Map((D.chars || []).map(c => [editKey(c.char), c]));
+  const chIn = el("input", {type: "text", list: "dl-chars", value: char, placeholder: "Character name", autocomplete: "off"});
+  const dIn = el("input", {type: "text", list: "dl-discord", value: name, placeholder: "Discord name, as shown on the server", autocomplete: "off"});
+  const which = el("select", {});
+  const whichBox = el("label", {style: "display:none"}, "Several members use this name. Which one?", which);
+  const info = el("div", {class: "small"}), warn = el("div", {class: "warn"});
+  const busy = b => box.querySelectorAll("button").forEach(x => x.disabled = b);
+
+  const target = () => byName.get(editKey(chIn.value));
+  const refresh = () => {
+    const c = target(), e = c && editOf(c);
+    info.textContent = !c ? (chIn.value.trim() ? "No guild character of that name." : "")
+      : "Now: " + (STATUS_LABEL[c.status] || c.status) + (c.discordName ? " · " + c.discordName : "")
+        + (e ? " · officer link: " + (e.discordName ?? "not linked") : "");
+    clearBtn.style.display = e ? "" : "none";
+    const x = cat.get(dIn.value.trim()), joins = x ? [...new Set(x.joined)] : [];
+    const several = x && (joins.length > 1 || (joins.length && x.chars.length));
+    whichBox.style.display = several ? "" : "none";
+    if (several) {
+      const keep = which.value || joined;
+      which.replaceChildren(el("option", {value: ""}, "Pick one…"),
+        ...joins.map(j => el("option", {value: j, selected: j === keep}, "Not linked yet, joined Discord " + (j || "(date unknown)"))),
+        ...(x.chars.length ? [el("option", {value: "-", disabled: true}, "Linked to " + x.chars.join(", ") + " (can't be told apart here)")] : []));
+    }
+    warn.textContent = !dIn.value.trim() ? ""
+      : !x ? "No Discord member has exactly this name in the last sync. Check the spelling: it must match the server name."
+      : x.chars.length && !joins.length ? "Already linked to " + x.chars.join(", ") + ": this adds another character for the same person."
+      : "";
+  };
+
+  const save = async (discordName) => {
+    const c = target();
+    if (!c) { toast("Pick a guild character"); chIn.focus(); return; }
+    const data = {char: c.char, discordName};
+    if (discordName != null) {
+      if (!discordName) { toast("Pick a Discord name"); dIn.focus(); return; }
+      const x = cat.get(discordName);
+      if (!x && !confirm(`No Discord member is named exactly "${discordName}" in the last sync. Save anyway?`)) return;
+      if (whichBox.style.display !== "none") {
+        if (!which.value) { toast("Pick which member"); which.focus(); return; }
+        data.joined = which.value;
+      }
+    }
+    if (!db || !access || !access.uid()) { toast("Not signed in: unlock as an officer on the roster page"); return; }
+    data.by = access.uid();
+    data.at = serverTimestamp();
+    busy(true);
+    try {
+      await setDoc(doc(db, "linkEdits", editKey(c.char)), data);
+      toast(discordName == null ? `${splitChar(c.char)[0]}: not linked (at next sync)` : `${splitChar(c.char)[0]} → ${discordName} (at next sync)`);
+      closeLink();
+    } catch (err) {
+      busy(false);
+      toast(err.code === "permission-denied" ? "Not allowed: unlock as an officer, and check the Firestore rules are published" : "Not saved: " + err.message);
+    }
+  };
+  const clearBtn = el("button", {title: "Remove the officer link: the automatic matching applies again at the next sync", onclick: async () => {
+    const c = target();
+    if (!c || !db) return;
+    busy(true);
+    try { await deleteDoc(doc(db, "linkEdits", editKey(c.char))); toast("Officer link removed"); closeLink(); }
+    catch (err) { busy(false); toast("Not removed: " + err.message); }
+  }}, "Remove officer link");
+
+  const box = el("div", {class: "box"},
+    el("span", {class: "ttl"}, "Link a character"),
+    el("label", {}, "Guild character", chIn),
+    el("label", {}, "Discord name", dIn),
+    whichBox, info, warn,
+    el("div", {class: "small"}, "Saved links reach the results, the officer notes and the whisper list at the next guild sync. "
+      + "MATCHED still needs the person's Discord nickname to show one of their characters; otherwise the character shows as identified."),
+    el("datalist", {id: "dl-chars"}, (D.chars || []).map(c => el("option", {value: c.char}))),
+    el("datalist", {id: "dl-discord"}, [...cat.values()].sort((a, b) => a.display.localeCompare(b.display)).map(x =>
+      el("option", {value: x.display, label: x.chars.length ? x.chars.join(", ") : "no character"}))),
+    el("div", {class: "btns"},
+      clearBtn,
+      el("button", {title: "This character has no Discord member: blocks automatic links", onclick: () => save(null)}, "Not linked"),
+      el("button", {onclick: closeLink}, "Cancel"),
+      el("button", {class: "primary", onclick: () => save(dIn.value.trim())}, "Link")));
+  chIn.addEventListener("input", refresh);
+  dIn.addEventListener("input", refresh);
+  const dlg = el("div", {id: "dlg", onclick: e => { if (e.target.id === "dlg") closeLink(); }}, box);
+  dlg.addEventListener("keydown", e => { if (e.key === "Escape") closeLink(); });
+  document.body.append(dlg);
+  refresh();
+  (char ? dIn : chIn).focus();
+}
+
+function officerLabel() {
+  const o = $("#officer");
+  if (officer) o.replaceChildren(el("span", {style: editsErr ? "color:var(--warn)" : "color:var(--ok)"},
+    editsErr || "Officer: use 🔗 to link characters"));
+  else o.replaceChildren(el("a", {href: "./", title: "Unlock editing with your officer key on the roster page, then come back"},
+    "Officers: unlock on the roster to link"));
 }
 
 function accept(data) {
@@ -238,12 +397,35 @@ function accept(data) {
     + (scanned && !isNaN(scanned) ? " · guild roster scanned " + scanned.toLocaleString() : "") + (D.guild ? " · " + D.guild : "");
   render();
 }
-window.matchingPreview = accept; // for local testing with sample data from the console
+// for local testing with sample data from the console; previewEdits ({key: linkEdit}) shows the officer view
+// (display only: saving still needs a real officer unlock, which the Firestore rules check)
+window.matchingPreview = (data, previewEdits) => {
+  if (previewEdits) { officer = true; edits = previewEdits; officerLabel(); }
+  accept(data);
+};
 
 if (!KEY) message("This page needs its private link (ask an officer). The link ends with #k=…");
 else if (!firebaseConfig || !firebaseConfig.projectId) message("Not configured.");
 else {
-  const db = getFirestore(initializeApp(firebaseConfig));
+  const app = initializeApp(firebaseConfig);
+  db = getFirestore(app);
+  access = officerAccess(app, db);
+  let stopEdits = null;
+  access.watch(ok => {
+    officer = ok;
+    if (stopEdits) { stopEdits(); stopEdits = null; }
+    edits = {}; editsErr = "";
+    if (ok) stopEdits = onSnapshot(collection(db, "linkEdits"), snap => {
+      edits = {}; editsErr = "";
+      snap.forEach(d => { edits[d.id] = d.data(); });
+      officerLabel(); if (D) render();
+    }, err => {
+      editsErr = err.code === "permission-denied" ? "Linking isn't set up yet (Firestore rules)" : "Officer links didn't load: " + err.message;
+      officerLabel(); if (D) render();
+    });
+    else closeLink();
+    officerLabel(); if (D) render();
+  });
   onSnapshot(doc(db, "matching", KEY), snap => {
     if (!snap.exists()) message("No matching data has been published yet.");
     else accept(snap.data());

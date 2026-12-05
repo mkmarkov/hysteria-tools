@@ -43,6 +43,12 @@ D:\Work\hysteria-bot\.venv\Scripts\python tools/publish_guild.py --env-file D:\W
 It writes Firestore `guild/roster` (public: name, class, level, rank, an alt's main and the matched Discord name; never
 notes or Discord IDs) and lists the Alt-rank characters whose officer note names no main. `--dry-run` checks first.
 
+**Linking on the matching page** (`docs/matching.html`, opened with its secret link): an officer who unlocked on the
+roster page links a character to a Discord name with 🔗, or clicks a name under "Discord, no character". "Not linked"
+blocks automatic links; "Remove officer link" goes back to them. Each one is a Firestore `linkEdits/{character, lower
+case}` document, officers only. The row shows it as pending until the next guild sync: the addon's `tools/pull_links.py`
+pulls them before `align.py`, which applies them by Discord ID (see the addon README).
+
 `tools/migrate_roster.py` did the one-time switch from the old player list (a dry run lists every member and what it
 became; see its header). It also converts an old backup: `--input <backup file> --out converted.json`.
 
