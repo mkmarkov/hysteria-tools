@@ -85,7 +85,9 @@ messaged (link them with `/officer link`).
 - `docs/ops.js` – roster rules (assign, move, leaders, specs…); every change runs in a Firestore transaction
 - `docs/firebase-config.js` – Firebase web config (public by design)
 - `tools/publish_guild.py` – publishes the guild's characters after a guild sync
-- `firestore.rules` – security rules (paste into Firebase console → Firestore → Rules → Publish)
+- `firestore.rules` – security rules. Deploy them with `firebase deploy --only firestore` (or the Firebase plugin's
+  deploy, target `firestore`; `firebase.json` and `.firebaserc` point it at this file and the `hysteria-tools`
+  project), or paste them into Firebase console → Firestore → Rules → Publish
 
 ## Data & backups
 - Roster: Firestore document `rosters/main` (`version`, `schema`, `state`). The rules accept only `schema` 2 (the
