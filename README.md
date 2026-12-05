@@ -41,7 +41,11 @@ stops leading it.
 D:\Work\hysteria-bot\.venv\Scripts\python tools/publish_guild.py --env-file D:\Work\hysteria-bot\.env
 ```
 It writes Firestore `guild/roster` (public: name, class, level, rank, an alt's main and the matched Discord name; never
-notes or Discord IDs) and lists the Alt-rank characters whose officer note names no main. `--dry-run` checks first.
+notes or Discord IDs) and lists the Alt-rank characters with no main. `--dry-run` checks first.
+A character with `k: 1` has a confirmed Discord link (matching status "matched", which includes officer links);
+`d` is also set for "identified" guesses, `k` never is. An Alt-rank character's main (`m`) comes from its officer
+note; if the note names none, a confirmed alt takes the one non-Alt character with a confirmed link to the same
+Discord name (none or several: no main).
 
 **Linking on the matching page** (`docs/matching.html`, opened with its secret link): an officer who unlocked on the
 roster page links a character to a Discord name with 🔗, or clicks a name under "Discord, no character". "Not linked"
