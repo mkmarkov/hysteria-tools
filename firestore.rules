@@ -134,6 +134,31 @@ service cloud.firestore {
           || (request.resource.data.type == 'upload_image'
              && request.resource.data.keys().hasOnly(['type', 'gid', 'data', 'status', 'createdAt', 'uid'])
              && request.resource.data.data is string && request.resource.data.data.size() <= 950000));
+      // Sign-ups clicked in game, sent by an officer's helper app (the addon's sign-up buttons). The bot reads them with
+      // the service account. The id is signup_<eventId>_<character>_<clickedAt>, so the same click sent by several
+      // officers is the same id: the second create is refused and that is how duplicates are dropped. The client sees
+      // PERMISSION_DENIED (a create over an existing document counts as an update, which is not allowed).
+      allow create: if isOfficer()
+        && request.resource.data.keys().hasOnly(['type', 'eventId', 'character', 'class', 'spec', 'action',
+             'clickedAt', 'status', 'createdAt', 'uid'])
+        && request.resource.data.keys().hasAll(['type', 'eventId', 'character', 'class', 'spec', 'action',
+             'clickedAt', 'status', 'createdAt', 'uid'])
+        && request.resource.data.type == 'signup'
+        && request.resource.data.status == 'new'
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.eventId is string && request.resource.data.eventId.matches('[0-9]{15,20}')
+        && validName(request.resource.data.character)
+        && validClass(request.resource.data.class)
+        && request.resource.data.spec is string && request.resource.data.spec.matches('-|[A-Za-z0-9 ]{1,20}')
+        && request.resource.data.action in ['signup', 'tentative', 'absence', 'absent']
+        && validTime(request.resource.data.clickedAt)
+        && request.resource.data.clickedAt <= request.time.toMillis() / 1000 + 86400
+        && request.resource.data.createdAt is number
+        // id = signup_<eventId>_<character: lower case, other bytes as hex>_<clickedAt>
+        && id.size() <= 160
+        && id.matches('signup_[0-9]{15,20}_[a-z0-9_]{2,110}_[0-9]{9,10}')
+        && id.matches('signup_' + request.resource.data.eventId + '_.*')
+        && id.matches('.*_' + string(request.resource.data.clickedAt));
       allow list, update, delete: if false;
     }
     // events the bot created (one per group and date); shown on the schedule page
@@ -181,6 +206,137 @@ service cloud.firestore {
         && request.resource.data.text is string && request.resource.data.text.size() <= 600
         && (!('gid' in request.resource.data) || (request.resource.data.gid is string && request.resource.data.gid.size() <= 20))
         && (!('version' in request.resource.data) || request.resource.data.version is int);
+      allow update, delete: if false;
+    }
+
+    // ---- Uploads from the guild's helper app: a small program on an officer's PC that reads the addon's saved data and
+    // sends it here, signed in like an officer's browser. The bot uses the service account, which skips these rules.
+    // Text of lo..hi characters in field f (the helper caps bytes, which is the stricter limit)
+    function boundedStr(d, f, lo, hi) {
+      return d[f] is string && d[f].size() >= lo && d[f].size() <= hi;
+    }
+    // a character name as the addon writes it: 2-48 characters, accents and single inner spaces fine, no control
+    // characters, no / | - (no realm part), no leading, trailing or double space
+    function validName(s) {
+      return s is string && s.size() >= 2 && s.size() <= 48
+        && s.matches('[^\\x00-\\x1f\\x7f/|-]+')
+        && !s.matches(' .*') && !s.matches('.* ') && !s.matches('.*  .*');
+    }
+    // whole seconds since 1970, in the range the addon uses (2020 to 2096)
+    function validTime(t) {
+      return t is int && t >= 1600000000 && t <= 4000000000;
+    }
+    // an item in short form: item:<id> followed by numbers and colons
+    function validItem(s) {
+      return s is string && s.size() <= 200 && s.matches('item:-?[0-9]+[0-9:-]*');
+    }
+    function slotOk(m, k) {
+      return !(k in m) || validItem(m[k]);
+    }
+    // the Armory's gear map: at most the 17 equipment slots, each one an item
+    function gearSlotsOk(m) {
+      return m is map && m.size() <= 17
+        && m.keys().hasOnly(['1', '2', '3', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18'])
+        && slotOk(m, '1') && slotOk(m, '2') && slotOk(m, '3') && slotOk(m, '5') && slotOk(m, '6') && slotOk(m, '7')
+        && slotOk(m, '8') && slotOk(m, '9') && slotOk(m, '10') && slotOk(m, '11') && slotOk(m, '12')
+        && slotOk(m, '13') && slotOk(m, '14') && slotOk(m, '15') && slotOk(m, '16') && slotOk(m, '17')
+        && slotOk(m, '18');
+    }
+    function validClass(c) {
+      return c in ['WARRIOR', 'PALADIN', 'HUNTER', 'ROGUE', 'PRIEST', 'SHAMAN', 'MAGE', 'WARLOCK', 'DRUID'];
+    }
+    function lootOk(id, d) {
+      return id.size() <= 200 && id.matches('loot_[a-z0-9_]+')
+        && d.keys().hasOnly(['recordId', 'rev', 't', 'sid', 'group', 'gid', 'instance', 'boss', 'item', 'itemID',
+             'winner', 'response', 'rcode', 'reason', 'owner', 'method', 'given', 'void', 'replaced',
+             'uploadedAt', 'uploaderUid'])
+        && d.keys().hasAll(['recordId', 'rev', 't', 'winner', 'owner', 'uploadedAt', 'uploaderUid'])
+        && boundedStr(d, 'recordId', 1, 120)
+        && d.rev is int && d.rev >= 1 && d.rev <= 1000
+        && validTime(d.t) && validTime(d.uploadedAt)
+        && validName(d.winner) && validName(d.owner)
+        && d.uploaderUid == request.auth.uid
+        && (!('sid' in d) || boundedStr(d, 'sid', 0, 80))
+        && (!('group' in d) || boundedStr(d, 'group', 0, 24))
+        && (!('gid' in d) || boundedStr(d, 'gid', 0, 20))
+        && (!('instance' in d) || boundedStr(d, 'instance', 0, 60))
+        && (!('boss' in d) || boundedStr(d, 'boss', 0, 60))
+        && (!('item' in d) || d.item == '' || validItem(d.item))
+        && (!('itemID' in d) || (d.itemID is int && d.itemID >= 0 && d.itemID <= 9999999))
+        && (!('response' in d) || boundedStr(d, 'response', 0, 16))
+        && (!('rcode' in d) || (d.rcode is int && d.rcode >= 0 && d.rcode <= 5))
+        && (!('reason' in d) || boundedStr(d, 'reason', 0, 40))
+        && (!('method' in d) || d.method in ['', 'ML', 'trade', 'manual'])
+        && (!('given' in d) || d.given == 0 || validTime(d.given))
+        && (!('void' in d) || d.void is bool)
+        && (!('replaced' in d) || (d.replaced is list && d.replaced.size() <= 2));
+    }
+
+    // The Armory page (public, view only): one gear document per guild character, written by an officer's helper from
+    // what the addon collected. The id is the name in lower case, accents and other odd bytes as hex. The helper deletes
+    // the document of a member who opted out or left.
+    match /armory/{character} {
+      allow read: if true;
+      allow create, update: if isOfficer()
+        && character.matches('[a-z0-9_]{2,72}')
+        && request.resource.data.keys().hasOnly(['name', 'class', 'level', 'race', 'ilvl', 'items', 'profs',
+             'reportedAt', 'confirmedAt', 'storedAt', 'source', 'addonVersion', 'uploadedAt', 'uploaderUid'])
+        && request.resource.data.keys().hasAll(['name', 'class', 'level', 'race', 'ilvl', 'items', 'profs',
+             'reportedAt', 'confirmedAt', 'storedAt', 'source', 'addonVersion', 'uploadedAt', 'uploaderUid'])
+        && validName(request.resource.data.name)
+        && (request.resource.data.class == '' || validClass(request.resource.data.class))
+        && request.resource.data.level is int && request.resource.data.level >= 0 && request.resource.data.level <= 100
+        && boundedStr(request.resource.data, 'race', 0, 20)
+        && request.resource.data.ilvl is int && request.resource.data.ilvl >= 0 && request.resource.data.ilvl <= 1000
+        && gearSlotsOk(request.resource.data.items)
+        && request.resource.data.profs is list && request.resource.data.profs.size() <= 6
+        && validTime(request.resource.data.reportedAt)
+        && validTime(request.resource.data.confirmedAt)
+        && validTime(request.resource.data.storedAt)
+        && validTime(request.resource.data.uploadedAt)
+        && request.resource.data.source == 'self'
+        && boundedStr(request.resource.data, 'addonVersion', 0, 12)
+        && request.resource.data.uploaderUid == request.auth.uid;
+      allow delete: if isOfficer();
+    }
+
+    // Loot awards (the public part only: who got which item from which boss). Written by an officer's helper; a record is
+    // sent again with a higher revision `rev` when the award changes (void, replaced). Never deleted. Votes, notes and
+    // players' answers are not uploaded, so there is no private loot collection.
+    match /loot/{id} {
+      allow read: if true;
+      allow create: if isOfficer() && lootOk(id, request.resource.data);
+      allow update: if isOfficer() && lootOk(id, request.resource.data)
+        && request.resource.data.recordId == resource.data.recordId
+        && request.resource.data.rev > resource.data.rev;
+      allow delete: if false;
+    }
+
+    // Raid attendance snapshots (who was in the raid at a boss kill or wipe, or when an officer pressed the button).
+    // They name members, so officers only for now. Written by an officer's helper; create only, a snapshot never changes.
+    match /attendance/{id} {
+      allow read: if isOfficer();
+      allow create: if isOfficer() && id.size() <= 120 && id.matches('[A-Za-z0-9_-]+')
+        && request.resource.data.keys().hasOnly(['at', 'kind', 'eventId', 'gid', 'boss', 'encounterId', 'success',
+             'zone', 'by', 'members', 'offline', 'others', 'uploadedAt', 'uploaderUid'])
+        && request.resource.data.keys().hasAll(['at', 'kind', 'members', 'uploadedAt', 'uploaderUid'])
+        && validTime(request.resource.data.at) && validTime(request.resource.data.uploadedAt)
+        && request.resource.data.kind in ['button', 'boss']
+        && request.resource.data.members is list && request.resource.data.members.size() <= 40
+        && request.resource.data.uploaderUid == request.auth.uid
+        && (!('eventId' in request.resource.data) || boundedStr(request.resource.data, 'eventId', 0, 20))
+        && (!('gid' in request.resource.data) || boundedStr(request.resource.data, 'gid', 0, 20))
+        && (!('boss' in request.resource.data) || boundedStr(request.resource.data, 'boss', 0, 60))
+        && (!('zone' in request.resource.data) || boundedStr(request.resource.data, 'zone', 0, 60))
+        && (!('by' in request.resource.data) || boundedStr(request.resource.data, 'by', 0, 48))
+        && (!('encounterId' in request.resource.data)
+            || (request.resource.data.encounterId is int && request.resource.data.encounterId >= 0))
+        && (!('success' in request.resource.data) || request.resource.data.success is bool)
+        && (!('offline' in request.resource.data)
+            || (request.resource.data.offline is list && request.resource.data.offline.size() <= 40))
+        && (!('others' in request.resource.data)
+            || (request.resource.data.others is int && request.resource.data.others >= 0
+                && request.resource.data.others <= 1000));
       allow update, delete: if false;
     }
 

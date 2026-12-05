@@ -91,6 +91,11 @@ matching page and bot settings. Filter by area or officer, search, and download 
   officer's key (`tools/officer_keys.py`), the browser's sign-in and the server time, so entries can't be forged.
   A browser may read only the key document it unlocked with, to show and log that name.
 - Not logged: changes made with the service account (bot, `publish_guild.py`, `migrate_roster.py`, the Firebase console).
+## Rules for the helper app's uploads
+- `requests/signup_...`: an officer's helper may create a sign-up request (created in game, read by the bot); the id stops duplicates.
+- `armory/{character}` (public read) and `loot/{id}` (public read, a record only moves to a higher revision): officers write gear and loot awards.
+- `attendance/{id}`: officers only, create only, at most 40 members. Test cases for all of these are in `rules-tests.md`.
+
 ## Files
 - `docs/index.html` – the app (UI)
 - `docs/schedule.html` – per-group raid days, event picture and Discord channel
