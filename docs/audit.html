@@ -99,25 +99,49 @@ const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLow
 // shown as text only (el() adds text nodes), never as HTML.
 const lootWho = d => d.by || "Someone";
 const lootItem = d => d.item ? "item " + d.item : d.i ? "item #" + d.i : "an item";
+// readable words for the codes of a refused message (an unknown code is shown as is)
+const LOOT_WHY = {notowner: "is not the session owner", notml: "is not the master looter", notcouncil: "is not on the council",
+  notingroup: "is not in the group", notholder: "does not hold the item", spoof: "sender does not match the session owner",
+  realm: "is from another realm", access: "is not allowed by the access list", notrusted: "is not trusted",
+  ignored: "is ignored after broken messages", rate: "sent too many messages", channel: "used the wrong channel",
+  flood: "was one of too many different senders"};
+const LOOT_MSG = {SESSION: "start a session", ITEMS: "open or add items", ADD: "add items", RESP: "answer", VOTE: "vote",
+  EDIT: "edit answers", SETANS: "set an answer", AWARD: "award", GIVEN: "report a hand-over", END: "end the session",
+  STATE: "send the session state", RELAY: "relay answers", "?": "send a loot message"};
+const LOOT_HOW = {ML: "master loot", trade: "trade", manual: "marked by hand"};
+const onOff = v => v === "on" ? "on" : v === "off" ? "off" : v || "?";
 const LOOT_TEXT = {
-  start: d => `${lootWho(d)} started a loot session${d.group || d.a ? " for " + (d.group || d.a) : ""}${d.b === "outside" ? " (outside the council)" : ""}${d.n ? ", council of " + d.n : ""}`,
-  end: d => `${lootWho(d)} ended the loot session${d.b === "forced" ? ` with ${d.n || 0} items still held` : ""}`,
-  group: d => `${lootWho(d)} changed the session group from ${d.a || "none"} to ${d.b || "none"}`,
-  council: d => `${lootWho(d)} changed the council (left: ${d.a || "none"}; joined: ${d.b || "none"})`,
-  award: d => `${lootWho(d)} awarded ${lootItem(d)} to ${d.to || "?"}`,
-  awardheld: d => `${lootWho(d)} awarded ${lootItem(d)} to ${d.to || "?"} (held back)`,
-  rewin: d => `${lootWho(d)} changed the winner of ${lootItem(d)} from ${d.a || "?"} to ${d.to || d.b || "?"}`,
-  unaward: d => `${lootWho(d)} undid the award of ${lootItem(d)}${d.to ? " to " + d.to : ""}`,
-  given: d => `${lootWho(d)} handed over ${lootItem(d)} to ${d.to || "?"}${d.b ? " (" + ({ML: "master loot", trade: "trade", manual: "marked by hand"}[d.b] || d.b) + ")" : ""}`,
-  ungiven: d => `${lootWho(d)} marked ${lootItem(d)} as not handed over${d.to ? " to " + d.to : ""}`,
-  returned: d => `${lootWho(d)} returned ${lootItem(d)}${d.to ? " (was with " + d.to + ")" : ""}`,
-  forget: d => `${lootWho(d)} dropped the award record of ${lootItem(d)}${d.to ? " to " + d.to : ""}`,
-  gotit: d => `${lootWho(d)} said they ${d.b === "no" ? "did not get" : "got"} their item`,
+  start: d => d.b === "outside"
+    ? `${lootWho(d)}'s session followed from outside the raid (${d.group || d.a || "?"})`
+    : `${lootWho(d)} started a loot session (${d.group || d.a || "?"})${d.n ? ", council of " + d.n : ""}`,
+  end: d => d.by ? `${d.by} ended the loot session${d.b === "forced" ? ` (forced, ${d.n || 0} never opened)` : ""}`
+    : "The loot session closed (left the group, or the owner went away)",
+  group: d => `${lootWho(d)} changed the raid group from ${d.a || "?"} to ${d.b || "?"}`,
+  council: d => `${lootWho(d)} changed the council outside the raid (left: ${d.a || "none"}; joined: ${d.b || "none"})`,
+  outside: d => `${lootWho(d)} turned officers outside the raid voting ${onOff(d.b)}`,
+  takeover: d => `${lootWho(d)}'s session replaced the one this client had`,
+  ownerlocked: d => `${lootWho(d)} owns a session but is refused by the access list`,
+  track: d => `${lootWho(d)} answered the track loot question: ${onOff(d.b)}`,
+  loot: d => `${lootItem(d)} went into the session${d.to ? ", held by " + d.to : ""}${d.b ? " (" + d.b + ")" : ""}`,
+  add: d => `${lootWho(d)} added ${lootItem(d)} by hand${d.to ? ", held by " + d.to : ""}${d.b ? " (" + d.b + ")" : ""}`,
+  open: d => `${lootWho(d)} opened ${lootItem(d)} for answers`,
+  skip: d => `${lootWho(d)} skipped ${lootItem(d)}`,
+  unskip: d => `${lootWho(d)} opened ${lootItem(d)} again after skipping it`,
+  reannounce: d => `${lootWho(d)} announced ${lootItem(d)} again`,
   answer: d => `${lootWho(d)} answered ${d.b || "?"} for ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}`,
-  setans: d => `${lootWho(d)} set ${d.b || "an answer"} for ${d.to || "?"}${d.via ? " (via " + d.via + ")" : ""}`,
-  vote: d => `${lootWho(d)} voted for ${d.to || "?"} on ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}`,
-  unvote: d => `${lootWho(d)} took back their vote${d.to ? " for " + d.to : ""} on ${lootItem(d)}`,
-  refuse: d => `refused: ${lootWho(d)} tried to ${d.a || "?"} (${d.b || "?"})${d.n > 1 ? " x" + d.n : ""}`
+  setans: d => `${lootWho(d)} set ${d.b || "an answer"} for ${d.to || "?"} on ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${d.via ? ", via " + d.via : ""}`,
+  vote: d => `${lootWho(d)} voted for ${d.to || "?"} on ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${d.via ? ", via " + d.via : ""}`,
+  unvote: d => `${lootWho(d)} took back their vote${d.to ? " for " + d.to : ""} on ${lootItem(d)}${d.via ? ", via " + d.via : ""}`,
+  award: d => `${lootWho(d)} awarded ${lootItem(d)} to ${d.to || "?"}${d.a ? " (answer: " + d.a + ")" : ""}${d.b ? " (" + d.b + ")" : ""}`,
+  awardheld: d => `${lootWho(d)} awarded ${lootItem(d)} to ${d.to || "?"} without asking for answers`,
+  rewin: d => `${lootWho(d)} changed the winner of ${lootItem(d)} from ${d.a || "?"} to ${d.to || "?"}${d.b ? " (" + d.b + ")" : ""}`,
+  unaward: d => `${lootWho(d)} took back the award of ${lootItem(d)}${d.to ? " to " + d.to : ""}`,
+  given: d => `${lootWho(d)} handed ${lootItem(d)} to ${d.to || "?"}${d.b ? " (" + (LOOT_HOW[d.b] || d.b) + ")" : ""}`,
+  ungiven: d => `${lootWho(d)} marked ${lootItem(d)} as not handed over${d.to ? " to " + d.to : ""}`,
+  returned: d => `${lootItem(d)} went back${d.to ? " to " + d.to : ""}, given back by ${lootWho(d)}`,
+  forget: d => `${lootWho(d)} removed the hand-over row${d.to ? " of " + d.to : ""}`,
+  gotit: d => `${lootWho(d)} said the winner ${d.b === "no" ? "did not get" : "got"} the item`,
+  refuse: d => d.b === "flood" ? `refused: loot messages from too many different senders${d.n > 1 ? " (x" + d.n + ")" : ""}` : `refused: ${lootWho(d)} tried to ${LOOT_MSG[d.a] || d.a || "?"} but ${LOOT_WHY[d.b] || d.b || "?"}${d.n > 1 ? " (x" + d.n + ")" : ""}`
 };
 const lootText = d => LOOT_TEXT[d.k] ? LOOT_TEXT[d.k](d)
   : `${d.k}: ${[d.by, d.to, d.a, d.b].filter(v => v != null && v !== "").join(" ")}`;
