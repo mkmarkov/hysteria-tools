@@ -1,6 +1,6 @@
 # Rules tests (helper uploads)
 
-`rules-test/run.js` runs every case below against the local Firestore emulator (193 cases, all passing at the time of
+`rules-test/run.js` runs every case below against the local Firestore emulator (282 cases, all passing at the time of
 writing). It uses only the demo project `demo-hysteria` and made-up keys and names; it never touches the live project.
 
 ```
@@ -115,6 +115,31 @@ replaced one item, uploaderUid = own uid.
 | officer | delete | existing record | deny |
 | other, revoked, anon | create | a valid record | deny |
 | other | update | existing record, rev 2 | deny |
+
+## lootLog
+
+Valid: id `ll_` + 32 lower-case hex characters, t a bit ago, sid `session-1`, k `award`, by `Aldor`, optional to, via,
+i, item, a, b, n, group, uploaderUid = own uid, uploadedAt now. A second create of the same id answers **409** before the
+rules run (REST documentId); a plain upsert over it reaches the rules and gets 403.
+
+| Who | Operation | Document | Expected |
+|---|---|---|---|
+| officer, officer 2 | create | the valid entry; or only t, sid, k, by, uploaderUid, uploadedAt | allow |
+| officer 2 | create | same id again | refused (409) |
+| officer | upsert, update, delete | existing entry | deny |
+| officer | get, list | entries | allow |
+| other, revoked, anon | get, list, create | entries | deny |
+| officer | create | id too short, upper case, 33 hex, wrong prefix, not an id | deny |
+| officer | create | t 1699999999, 5 days ahead, a double, a string | deny |
+| officer | create | sid empty, 81 characters, a number | deny |
+| officer | create | k empty, upper case, 25 characters, with a digit | deny |
+| officer | create | by or to or via with `/`, `-`, U+202E, U+0085, one character | deny |
+| officer | create | i 0, 41, a double; item 0, 10000000, a string; n 0, 1000001 | deny |
+| officer | create | a or b of 61 characters, with `|`, newline, U+200B, or a number | deny |
+| officer | create | group of 25 characters or with `|` | deny |
+| officer | create | uploaderUid of another user; uploadedAt 11 minutes old or ahead, or a string | deny |
+| officer | create | unknown extra field; any one required field missing (6 cases) | deny |
+| officer | create | bounds: a 60 characters, a with `/` and `-`, a empty, t 1700000000, t a day ahead, i 40, item 9999999, n 1000000, group 24, sid 80, k 24, accented name with a space | allow |
 
 ## Closed
 

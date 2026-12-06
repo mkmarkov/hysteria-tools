@@ -344,6 +344,43 @@ service cloud.firestore {
     }
 
 
+    // Loot log: what happened in the loot council (awards, winner changes, undo, hand-over, officer-set answers, session
+    // start and end), shown on the audit page. Unlike `audit` it is written by an officer's helper over plain REST, which
+    // can't supply the server time or the key label, so it has its own collection. The id is ll_ + 32 hex characters
+    // derived from the event, so the same event reported by several officers' helpers is stored once (a second create
+    // answers 409 before the rules run). Officers only (names). Create only: no update, no delete.
+    // Clean-up after a leaked officer key: revoke the key, then an admin deletes the documents with that uploaderUid.
+    // free text of 0..60 characters: no control, format or zero-width characters, no |; / and - are fine
+    function logText(d, f, hi) {
+      return d[f] is string && d[f].size() <= hi && d[f].matches('[^\\p{C}\\p{Zl}\\p{Zp}|]*');
+    }
+    function lootLogOk(d) {
+      return d.keys().hasOnly(['t', 'sid', 'k', 'by', 'to', 'i', 'item', 'a', 'b', 'n', 'group', 'via', 'uploaderUid',
+             'uploadedAt'])
+        && d.keys().hasAll(['t', 'sid', 'k', 'by', 'uploaderUid', 'uploadedAt'])
+        && d.t is int && d.t >= 1700000000 && d.t <= request.time.toMillis() / 1000 + 86400
+        && boundedStr(d, 'sid', 1, 80)
+        && d.k is string && d.k.matches('[a-z_]{1,24}')
+        && validName(d.by)
+        && (!('to' in d) || validName(d.to))
+        && (!('via' in d) || validName(d.via))
+        && (!('i' in d) || (d.i is int && d.i >= 1 && d.i <= 40))
+        && (!('item' in d) || (d.item is int && d.item >= 1 && d.item <= 9999999))
+        && (!('a' in d) || logText(d, 'a', 60))
+        && (!('b' in d) || logText(d, 'b', 60))
+        && (!('n' in d) || (d.n is int && d.n >= 1 && d.n <= 1000000))
+        && (!('group' in d) || logText(d, 'group', 24))
+        && d.uploaderUid == request.auth.uid
+        && d.uploadedAt is int
+        && d.uploadedAt >= request.time.toMillis() / 1000 - 600
+        && d.uploadedAt <= request.time.toMillis() / 1000 + 600;
+    }
+    match /lootLog/{id} {
+      allow get, list: if isOfficer();
+      allow create: if isOfficer() && id.matches('ll_[0-9a-f]{32}') && lootLogOk(request.resource.data);
+      allow update, delete: if false;
+    }
+
     // everything else is closed
     match /{document=**} {
       allow read, write: if false;

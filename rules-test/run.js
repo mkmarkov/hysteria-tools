@@ -275,6 +275,56 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   T('loot update by other user', 'other', 'update', 'loot', LID, loot({ rev: 2 }), D, pre);
 }
 
+// lootLog
+{
+  const LL = 'll_0123456789abcdef0123456789abcdef';
+  const ll = (o) => ({ t: now - 30, sid: 'session-1', k: 'award', by: 'Aldor', to: 'Bori', i: 3, item: 1234, a: 'Lucifron', b: 'Need/Greed - x',
+    n: 2, group: 'Prime', via: 'Cora', uploaderUid: UIDS.off1, uploadedAt: now, ...o });
+  const pre = [['lootLog', LL, ll()]];
+  T('lootLog create by officer', 'off1', 'create', 'lootLog', LL, ll(), A);
+  T('lootLog create by officer 2', 'off2', 'create', 'lootLog', LL, ll({ uploaderUid: UIDS.off2 }), A);
+  T('lootLog create with only the required fields', 'off1', 'create', 'lootLog', LL,
+    { t: now - 30, sid: 's', k: 'session_start', by: 'Aldor', uploaderUid: UIDS.off1, uploadedAt: now }, A);
+  T('lootLog duplicate create (REST documentId)', 'off2', 'create', 'lootLog', LL, ll({ uploaderUid: UIDS.off2 }), R, pre);
+  T('lootLog upsert over an existing entry', 'off1', 'upsert', 'lootLog', LL, ll({ n: 3 }), D, pre);
+  T('lootLog get by officer', 'off1', 'get', 'lootLog', LL, null, A, pre);
+  T('lootLog list by officer', 'off1', 'list', 'lootLog', '', null, A, pre);
+  for (const w of ['other', 'revoked', 'anon']) {
+    T('lootLog get by ' + w, w, 'get', 'lootLog', LL, null, D, pre);
+    T('lootLog list by ' + w, w, 'list', 'lootLog', '', null, D, pre);
+    T('lootLog create by ' + w, w, 'create', 'lootLog', LL, ll({ uploaderUid: UIDS[w] }), D);
+  }
+  T('lootLog update by officer', 'off1', 'update', 'lootLog', LL, ll({ n: 3 }), D, pre);
+  T('lootLog delete by officer', 'off1', 'delete', 'lootLog', LL, null, D, pre);
+  for (const id of ['ll_0123', 'LL_0123456789abcdef0123456789abcdef', 'll_0123456789ABCDEF0123456789abcdef',
+    'll_0123456789abcdef0123456789abcdef0', 'xx_0123456789abcdef0123456789abcdef', 'logentry']) {
+    T('lootLog bad id ' + id, 'off1', 'create', 'lootLog', id, ll(), D);
+  }
+  for (const [n, o] of [['t 1699999999', { t: 1699999999 }], ['t in the far future', { t: now + 5 * 86400 }],
+    ['t a double', { t: new Dbl(now - 5) }], ['t a string', { t: String(now) }],
+    ['sid empty', { sid: '' }], ['sid 81 characters', { sid: 's'.repeat(81) }], ['sid a number', { sid: 5 }],
+    ['k empty', { k: '' }], ['k upper case', { k: 'Award' }], ['k 25 characters', { k: 'a'.repeat(25) }], ['k with a digit', { k: 'a1' }],
+    ['by with a slash', { by: 'Bad/Name' }], ['by with U+202E', { by: 'Ab‮cd' }], ['by one character', { by: 'A' }],
+    ['to with a dash', { to: 'Bad-Name' }], ['via with U+0085', { via: 'Ab\u0085cd' }],
+    ['i 0', { i: 0 }], ['i 41', { i: 41 }], ['i a double', { i: new Dbl(1.5) }],
+    ['item 0', { item: 0 }], ['item 10000000', { item: 10000000 }], ['item a string', { item: 'item:1' }],
+    ['a 61 characters', { a: 'a'.repeat(61) }], ['a with a pipe', { a: 'x|y' }], ['a with a newline', { a: 'x\ny' }],
+    ['a with U+200B', { a: 'x​y' }], ['b 61 characters', { b: 'b'.repeat(61) }], ['b a number', { b: 5 }],
+    ['n 0', { n: 0 }], ['n 1000001', { n: 1000001 }], ['group 25 characters', { group: 'g'.repeat(25) }],
+    ['group with a pipe', { group: 'a|b' }], ['uploaderUid of another user', { uploaderUid: UIDS.off2 }],
+    ['uploadedAt 11 minutes old', { uploadedAt: now - 660 }], ['uploadedAt 11 minutes ahead', { uploadedAt: now + 660 }],
+    ['uploadedAt a string', { uploadedAt: 'now' }], ['unknown extra field', { extra: 1 }], ['extra field notes', { notes: 'x' }]]) {
+    T('lootLog: ' + n, 'off1', 'create', 'lootLog', LL, ll(o), D);
+  }
+  for (const [n, o] of [['a 60 characters', { a: 'a'.repeat(60) }], ['a with a slash and a dash', { a: 'a/b-c' }],
+    ['a empty', { a: '' }], ['t 1700000000', { t: 1700000000 }], ['t a day ahead', { t: now + 80000 }], ['i 40', { i: 40 }],
+    ['item 9999999', { item: 9999999 }], ['n 1000000', { n: 1000000 }], ['group 24 characters', { group: 'g'.repeat(24) }],
+    ['sid 80 characters', { sid: 's'.repeat(80) }], ['k 24 characters', { k: 'a_'.repeat(12) }], ['by accented with a space', { by: 'Élodie Marie' }]]) {
+    T('lootLog ok: ' + n, 'off1', 'create', 'lootLog', LL, ll(o), A);
+  }
+  for (const k of ['t', 'sid', 'k', 'by', 'uploaderUid', 'uploadedAt']) T('lootLog missing ' + k, 'off1', 'create', 'lootLog', LL, without(ll(), k), D);
+}
+
 // closed
 T('attendance is closed (officer create)', 'off1', 'create', 'attendance', 'a1', { at: now, kind: 'boss', members: [] }, D);
 T('attendance is closed (officer read)', 'off1', 'get', 'attendance', 'a1', null, D);
