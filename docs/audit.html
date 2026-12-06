@@ -176,7 +176,7 @@ function csv(rows) {
 function render() {
   const rows = filtered();
   const officers = [...new Set(ENTRIES.map(e => e.who))].sort((a, b) => a.localeCompare(b));
-  $("#count").textContent = ENTRIES.length ? `${rows.length} of ${ENTRIES.length} loaded${full ? "" : "+"}` : "";
+  $("#count").textContent = ENTRIES.length ? `${rows.length} of ${ENTRIES.length} loaded${full && lootFull ? "" : "+"}` : "";
   const sel = (key, all, opts) => el("select", {onchange: e => { F[key] = e.target.value; render(); }},
     el("option", {value: ""}, all), opts.map(([v, l]) => { const o = el("option", {value: v}, l); o.selected = F[key] === v; return o; }));
   const search = el("input", {type: "search", placeholder: "Search changes, names, officers…", value: F.q,
