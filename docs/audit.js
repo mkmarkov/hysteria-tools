@@ -9,7 +9,8 @@
 // The Firestore rules make the log append-only and check who, uid and at, so an entry can't be forged or edited.
 import { doc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-export const AREAS = ["roster", "schedule", "events", "reminders", "pictures", "matching", "bot"];
+// "loot" is not an audit area: audit.html merges the loot council log (Firestore lootLog) in under that name
+export const AREAS = ["roster", "schedule", "events", "reminders", "pictures", "matching", "bot", "loot"];
 
 // the entry for a change; throws if the officer's name isn't known (then the change isn't saved either)
 export function auditEntry(access, area, action, text, extra = {}) {
