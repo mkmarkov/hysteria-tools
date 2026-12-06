@@ -109,11 +109,13 @@ const LOOT_MSG = {SESSION: "start a session", ITEMS: "open or add items", ADD: "
   EDIT: "edit answers", SETANS: "set an answer", AWARD: "award", GIVEN: "report a hand-over", END: "end the session",
   STATE: "send the session state", RELAY: "relay answers", "?": "send a loot message"};
 const LOOT_HOW = {ML: "master loot", trade: "trade", manual: "marked by hand"};
+// answers and votes within a minute are merged into one entry; n counts the changes
+const merged = d => d.n > 1 ? ` (changed ${d.n} times)` : "";
 const onOff = v => v === "on" ? "on" : v === "off" ? "off" : v || "?";
 const LOOT_TEXT = {
   start: d => d.b === "outside"
-    ? `${lootWho(d)}'s session followed from outside the raid (${d.group || d.a || "?"})`
-    : `${lootWho(d)} started a loot session (${d.group || d.a || "?"})${d.n ? ", council of " + d.n : ""}`,
+    ? `${lootWho(d)}'s session followed from outside the raid${d.group || d.a ? " (" + (d.group || d.a) + ")" : ""}`
+    : `${lootWho(d)} started a loot session${d.group || d.a ? " (" + (d.group || d.a) + ")" : ""}${d.n ? ", council of " + d.n : ""}`,
   end: d => d.by ? `${d.by} ended the loot session${d.b === "forced" ? ` (forced, ${d.n || 0} never opened)` : ""}`
     : "The loot session closed (left the group, or the owner went away)",
   group: d => `${lootWho(d)} changed the raid group from ${d.a || "?"} to ${d.b || "?"}`,
@@ -128,23 +130,28 @@ const LOOT_TEXT = {
   skip: d => `${lootWho(d)} skipped ${lootItem(d)}`,
   unskip: d => `${lootWho(d)} opened ${lootItem(d)} again after skipping it`,
   reannounce: d => `${lootWho(d)} announced ${lootItem(d)} again`,
-  answer: d => `${lootWho(d)} answered ${d.b || "?"} for ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}`,
-  setans: d => `${lootWho(d)} set ${d.b || "an answer"} for ${d.to || "?"} on ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${d.via ? ", via " + d.via : ""}`,
-  vote: d => `${lootWho(d)} voted for ${d.to || "?"} on ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${d.via ? ", via " + d.via : ""}`,
-  unvote: d => `${lootWho(d)} took back their vote${d.to ? " for " + d.to : ""} on ${lootItem(d)}${d.via ? ", via " + d.via : ""}`,
+  answer: d => d.b ? `${lootWho(d)} answered ${d.b} for ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${merged(d)}`
+    : `${lootWho(d)} withdrew their answer for ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${merged(d)}`,
+  setans: d => d.b ? `${lootWho(d)} set ${d.b} for ${d.to || "?"} on ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${d.via ? ", via " + d.via : ""}`
+    : `${lootWho(d)} cleared ${d.to || "?"}'s answer on ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}`,
+  vote: d => `${lootWho(d)} voted for ${d.to || "?"} on ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${merged(d)}`,
+  unvote: d => `${lootWho(d)} took back their vote${d.to ? " for " + d.to : ""} on ${lootItem(d)}${merged(d)}`,
   award: d => `${lootWho(d)} awarded ${lootItem(d)} to ${d.to || "?"}${d.a ? " (answer: " + d.a + ")" : ""}${d.b ? " (" + d.b + ")" : ""}`,
   awardheld: d => `${lootWho(d)} awarded ${lootItem(d)} to ${d.to || "?"} without asking for answers`,
   rewin: d => `${lootWho(d)} changed the winner of ${lootItem(d)} from ${d.a || "?"} to ${d.to || "?"}${d.b ? " (" + d.b + ")" : ""}`,
   unaward: d => `${lootWho(d)} took back the award of ${lootItem(d)}${d.to ? " to " + d.to : ""}`,
   given: d => `${lootWho(d)} handed ${lootItem(d)} to ${d.to || "?"}${d.b ? " (" + (LOOT_HOW[d.b] || d.b) + ")" : ""}`,
   ungiven: d => `${lootWho(d)} marked ${lootItem(d)} as not handed over${d.to ? " to " + d.to : ""}`,
-  returned: d => `${lootItem(d)} went back${d.to ? " to " + d.to : ""}, given back by ${lootWho(d)}`,
+  returned: d => `${lootItem(d)} went back${d.to ? " to " + d.to : ""}, given back by ${lootWho(d)}${d.b ? " (" + (LOOT_HOW[d.b] || d.b) + ")" : ""}`,
   forget: d => `${lootWho(d)} removed the hand-over row${d.to ? " of " + d.to : ""}`,
   gotit: d => `${lootWho(d)} said the winner ${d.b === "no" ? "did not get" : "got"} the item`,
-  refuse: d => d.b === "flood" ? `refused: loot messages from too many different senders${d.n > 1 ? " (x" + d.n + ")" : ""}` : `refused: ${lootWho(d)} tried to ${LOOT_MSG[d.a] || d.a || "?"} but ${LOOT_WHY[d.b] || d.b || "?"}${d.n > 1 ? " (x" + d.n + ")" : ""}`
+  refuse: d => d.b === "many" ? `refused: ${lootWho(d)} sent many kinds of messages${d.n > 1 ? " (x" + d.n + ")" : ""}`
+    : d.b === "flood" ? `refused: loot messages from too many different senders${d.n > 1 ? " (x" + d.n + ")" : ""}` : `refused: ${lootWho(d)} tried to ${LOOT_MSG[d.a] || d.a || "?"} but ${LOOT_WHY[d.b] || d.b || "?"}${d.n > 1 ? " (x" + d.n + ")" : ""}`
 };
-const lootText = d => LOOT_TEXT[d.k] ? LOOT_TEXT[d.k](d)
-  : `${d.k}: ${[d.by, d.to, d.a, d.b].filter(v => v != null && v !== "").join(" ")}`;
+// "via" = the actor was named by someone else (the sender it came through); setans words it itself
+const lootText = d => (LOOT_TEXT[d.k] ? LOOT_TEXT[d.k](d)
+  : `${d.k}: ${[d.by, d.to, d.a, d.b].filter(v => v != null && v !== "").join(" ")}`)
+  + (d.via && d.k !== "setans" ? ` (reported by ${d.via})` : "");
 // a lootLog document as an entry of the list: the time is its t, the officer column its actor
 const lootEntry = (id, d) => Number.isFinite(d.t)
   ? {id: "loot:" + id, at: {toDate: () => new Date(d.t * 1000)}, who: String(d.by || "?"), area: "loot", action: String(d.k || ""), text: lootText(d)}
