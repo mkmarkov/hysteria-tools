@@ -339,6 +339,7 @@ service cloud.firestore {
       allow create: if isOfficer() && lootOk(id, request.resource.data);
       allow update: if isOfficer() && lootOk(id, request.resource.data)
         && request.resource.data.recordId == resource.data.recordId
+        && request.resource.data.owner == resource.data.owner
         && request.resource.data.rev > resource.data.rev;
       allow delete: if false;
     }
@@ -368,12 +369,12 @@ service cloud.firestore {
         && (!('item' in d) || (d.item is int && d.item >= 1 && d.item <= 9999999))
         && (!('a' in d) || logText(d, 'a', 60))
         && (!('b' in d) || logText(d, 'b', 60))
-        && (!('n' in d) || (d.n is int && d.n >= 1 && d.n <= 1000000))
+        && (!('n' in d) || (d.n is int && d.n >= 0 && d.n <= 1000000))
         && (!('group' in d) || logText(d, 'group', 24))
         && d.uploaderUid == request.auth.uid
         && d.uploadedAt is int
-        && d.uploadedAt >= request.time.toMillis() / 1000 - 600
-        && d.uploadedAt <= request.time.toMillis() / 1000 + 600;
+        && d.uploadedAt >= request.time.toMillis() / 1000 - 86400
+        && d.uploadedAt <= request.time.toMillis() / 1000 + 3600;
     }
     match /lootLog/{id} {
       allow get, list: if isOfficer();

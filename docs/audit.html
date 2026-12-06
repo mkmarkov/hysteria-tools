@@ -144,7 +144,7 @@ const LOOT_TEXT = {
   ungiven: d => `${lootWho(d)} marked ${lootItem(d)} as not handed over${d.to ? " to " + d.to : ""}`,
   returned: d => `${lootItem(d)} went back${d.to ? " to " + d.to : ""}, given back by ${lootWho(d)}${d.b ? " (" + (LOOT_HOW[d.b] || d.b) + ")" : ""}`,
   forget: d => `${lootWho(d)} removed the hand-over row${d.to ? " of " + d.to : ""}`,
-  gotit: d => `${lootWho(d)} said the winner ${d.b === "no" ? "did not get" : "got"} the item`,
+  gotit: d => `${lootWho(d)} said the winner ${d.b === "yes" ? "got" : "did not get"} the item`,
   refuse: d => d.b === "many" ? `refused: ${lootWho(d)} sent many kinds of messages${d.n > 1 ? " (x" + d.n + ")" : ""}`
     : d.b === "flood" ? `refused: loot messages from too many different senders${d.n > 1 ? " (x" + d.n + ")" : ""}` : `refused: ${lootWho(d)} tried to ${LOOT_MSG[d.a] || d.a || "?"} but ${LOOT_WHY[d.b] || d.b || "?"}${d.n > 1 ? " (x" + d.n + ")" : ""}`
 };

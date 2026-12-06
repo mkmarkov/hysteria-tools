@@ -103,6 +103,8 @@ replaced one item, uploaderUid = own uid.
 | officer | update | rev 1001 over 995; 16 over 16 | deny |
 | officer | update | same rev with changed content; lower rev | deny |
 | officer | update | rev 2 with a different recordId | deny |
+| officer | update | same owner, higher rev | allow |
+| officer | update | a changed owner, higher rev | deny |
 | officer | create | same id again (REST documentId, or exists=false) | refused (409) |
 | officer | upsert | same id with rev 2 | allow |
 | officer | create | rev 15, 1000 | allow |
@@ -134,12 +136,12 @@ rules run (REST documentId); a plain upsert over it reaches the rules and gets 4
 | officer | create | sid empty, 81 characters, a number | deny |
 | officer | create | k empty, upper case, 25 characters, with a digit | deny |
 | officer | create | by or to or via with `/`, `-`, U+202E, U+0085, one character | deny |
-| officer | create | i 0, 101, a double; item 0, 10000000, a string; n 0, 1000001 | deny |
+| officer | create | i 0, 101, a double; item 0, 10000000, a string; n 1000001 | deny |
 | officer | create | a or b of 61 characters, with `|`, newline, U+200B, or a number | deny |
 | officer | create | group of 25 characters or with `|` | deny |
-| officer | create | uploaderUid of another user; uploadedAt 11 minutes old or ahead, or a string | deny |
+| officer | create | uploaderUid of another user; uploadedAt 25 hours old, 61 minutes ahead, or a string | deny |
 | officer | create | unknown extra field; any one required field missing (6 cases) | deny |
-| officer | create | bounds: a 60 characters, a with `/` and `-`, a empty, t 1700000000, t a day ahead, i 100, item 9999999, n 1000000, group 24, sid 80, k 24, accented name with a space | allow |
+| officer | create | bounds: a 60 characters, a with `/` and `-`, a empty, t 1700000000, t a day ahead, i 100, item 9999999, n 0, n 1000000, uploadedAt 23 hours old, uploadedAt 59 minutes ahead, group 24, sid 80, k 24, accented name with a space | allow |
 
 ## Closed
 

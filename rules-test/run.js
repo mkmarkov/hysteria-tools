@@ -248,6 +248,8 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   T('loot update lower rev', 'off1', 'update', 'loot', LID, loot({ rev: 1 }), D, [['loot', LID, loot({ rev: 5 })]]);
   T('loot update rev 1000 (stored 995)', 'off1', 'update', 'loot', LID, loot({ rev: 1000 }), A, [['loot', LID, loot({ rev: 995 })]]);
   T('loot update rev 1001 (stored 995)', 'off1', 'update', 'loot', LID, loot({ rev: 1001 }), D, [['loot', LID, loot({ rev: 995 })]]);
+  T('loot update same owner, higher rev', 'off1', 'update', 'loot', LID, loot({ rev: 3, owner: 'Bori' }), A, pre);
+  T('loot update changing the owner', 'off1', 'update', 'loot', LID, loot({ rev: 3, owner: 'Cora' }), D, pre);
   T('loot update with another recordId', 'off1', 'update', 'loot', LID, loot({ rev: 2, recordId: 'Bori-1790000000-1' }), D, pre);
   T('loot created twice (second create, REST documentId)', 'off1', 'create', 'loot', LID, l, R, pre);
   T('loot created twice (create with exists=false, same rev)', 'off1', 'createx', 'loot', LID, l, R, pre);
@@ -310,15 +312,16 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
     ['item 0', { item: 0 }], ['item 10000000', { item: 10000000 }], ['item a string', { item: 'item:1' }],
     ['a 61 characters', { a: 'a'.repeat(61) }], ['a with a pipe', { a: 'x|y' }], ['a with a newline', { a: 'x\ny' }],
     ['a with U+200B', { a: 'x​y' }], ['b 61 characters', { b: 'b'.repeat(61) }], ['b a number', { b: 5 }],
-    ['n 0', { n: 0 }], ['n 1000001', { n: 1000001 }], ['group 25 characters', { group: 'g'.repeat(25) }],
+    ['n 1000001', { n: 1000001 }], ['group 25 characters', { group: 'g'.repeat(25) }],
     ['group with a pipe', { group: 'a|b' }], ['uploaderUid of another user', { uploaderUid: UIDS.off2 }],
-    ['uploadedAt 11 minutes old', { uploadedAt: now - 660 }], ['uploadedAt 11 minutes ahead', { uploadedAt: now + 660 }],
+    ['uploadedAt 25 hours old', { uploadedAt: now - 90000 }], ['uploadedAt 61 minutes ahead', { uploadedAt: now + 3660 }],
     ['uploadedAt a string', { uploadedAt: 'now' }], ['unknown extra field', { extra: 1 }], ['extra field notes', { notes: 'x' }]]) {
     T('lootLog: ' + n, 'off1', 'create', 'lootLog', LL, ll(o), D);
   }
   for (const [n, o] of [['a 60 characters', { a: 'a'.repeat(60) }], ['a with a slash and a dash', { a: 'a/b-c' }],
     ['a empty', { a: '' }], ['t 1700000000', { t: 1700000000 }], ['t a day ahead', { t: now + 80000 }], ['i 100', { i: 100 }],
-    ['item 9999999', { item: 9999999 }], ['n 1000000', { n: 1000000 }], ['group 24 characters', { group: 'g'.repeat(24) }],
+    ['item 9999999', { item: 9999999 }], ['n 0', { n: 0 }], ['n 1000000', { n: 1000000 }],
+    ['uploadedAt 23 hours old', { uploadedAt: now - 82800 }], ['uploadedAt 59 minutes ahead', { uploadedAt: now + 3540 }], ['group 24 characters', { group: 'g'.repeat(24) }],
     ['sid 80 characters', { sid: 's'.repeat(80) }], ['k 24 characters', { k: 'a_'.repeat(12) }], ['by accented with a space', { by: 'Élodie Marie' }]]) {
     T('lootLog ok: ' + n, 'off1', 'create', 'lootLog', LL, ll(o), A);
   }
