@@ -8,12 +8,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import publish_guild as pg
 
 
-def member(name, rank="Member", note="", cls="WARRIOR", level=60):
-    return {"name": name, "class": cls, "level": level, "rank": rank, "officer_note": note}
+def member(name, rank="Member", note="", cls="WARRIOR", level=60, public=""):
+    return {"name": name, "class": cls, "level": level, "rank": rank, "officer_note": note, "public_note": public}
 
 
-def link(char, status, discord):
-    return {"char": char, "status": status, "discordName": discord}
+def link(char, status, discord, confidence="high"):
+    return {"char": char, "status": status, "discordName": discord, "confidence": confidence}
 
 
 def make(members, links):
@@ -30,15 +30,27 @@ class Confirmed(unittest.TestCase):
         self.assertEqual(c["Testa"]["k"], 1)
         self.assertEqual(r["confirmed links"], 1)
 
-    def test_identified_gets_d_only(self):
-        c, _, r = make([member("Testa")], [link("Testa", "identified", "Alpha")])
+    def test_matched_medium_gets_d_only(self):
+        c, _, r = make([member("Testa")], [link("Testa", "matched", "Alpha", "medium")])
+        self.assertEqual(c["Testa"]["d"], "Alpha")
+        self.assertNotIn("k", c["Testa"])
+        self.assertEqual(r["confirmed links"], 0)
+
+    def test_identified_high_gets_k(self):
+        c, _, r = make([member("Testa")], [link("Testa", "identified", "Alpha", "high")])
+        self.assertEqual(c["Testa"]["d"], "Alpha")
+        self.assertEqual(c["Testa"]["k"], 1)
+        self.assertEqual(r["confirmed links"], 1)
+
+    def test_identified_medium_gets_d_only(self):
+        c, _, r = make([member("Testa")], [link("Testa", "identified", "Alpha", "medium")])
         self.assertEqual(c["Testa"]["d"], "Alpha")
         self.assertNotIn("k", c["Testa"])
         self.assertEqual(r["confirmed links"], 0)
 
     def test_officer_link_is_matched(self):
         # an officer link is applied by the sync with status "matched"
-        links = [{"char": "Testa", "status": "matched", "discordName": "Alpha", "reason": "officer link on the website"}]
+        links = [{"char": "Testa", "status": "matched", "confidence": "high", "discordName": "Alpha", "reason": "officer link on the website"}]
         c, _, _ = make([member("Testa")], links)
         self.assertEqual(c["Testa"]["k"], 1)
 
@@ -58,6 +70,24 @@ class AltMain(unittest.TestCase):
         self.assertEqual(c["Testc"]["m"], "Testb")
         self.assertEqual((r["alts resolved by note"], r["alts resolved by Discord link"]), (1, 0))
 
+    def test_public_note_used_when_officer_note_has_none(self):
+        ms = [member("Testa"), member("Testb"), member("Testc", "Alt", "spare", public="Alt of Testb")]
+        c, _, r = make(ms, [])
+        self.assertEqual(c["Testc"]["m"], "Testb")
+        self.assertEqual((r["alts resolved by note"], r["alts resolved by Discord link"]), (1, 0))
+
+    def test_officer_note_beats_public_note(self):
+        ms = [member("Testa"), member("Testb"), member("Testc", "Alt", "Alt of Testa", public="Alt of Testb")]
+        c, _, _ = make(ms, [])
+        self.assertEqual(c["Testc"]["m"], "Testa")
+
+    def test_discord_step_only_when_both_notes_fail(self):
+        ms = [member("Testa"), member("Testb"), member("Testc", "Alt", "spare", public="nothing")]
+        links = [link("Testa", "matched", "Alpha"), link("Testc", "matched", "Alpha")]
+        c, _, r = make(ms, links)
+        self.assertEqual(c["Testc"]["m"], "Testa")
+        self.assertEqual((r["alts resolved by note"], r["alts resolved by Discord link"]), (0, 1))
+
     def test_link_fallback(self):
         ms = [member("Testa"), member("Testc", "Alt")]
         links = [link("Testa", "matched", "Alpha"), link("Testc", "matched", "alpha")]
@@ -75,13 +105,13 @@ class AltMain(unittest.TestCase):
 
     def test_identified_alt_no_fallback(self):
         ms = [member("Testa"), member("Testc", "Alt")]
-        links = [link("Testa", "matched", "Alpha"), link("Testc", "identified", "Alpha")]
+        links = [link("Testa", "matched", "Alpha"), link("Testc", "identified", "Alpha", "medium")]
         c, _, _ = make(ms, links)
         self.assertNotIn("m", c["Testc"])
 
     def test_identified_main_not_a_candidate(self):
         ms = [member("Testa"), member("Testc", "Alt")]
-        links = [link("Testa", "identified", "Alpha"), link("Testc", "matched", "Alpha")]
+        links = [link("Testa", "identified", "Alpha", "medium"), link("Testc", "matched", "Alpha")]
         c, _, _ = make(ms, links)
         self.assertNotIn("m", c["Testc"])
 
@@ -103,7 +133,7 @@ class Unchanged(unittest.TestCase):
     def test_old_output(self):
         ms = [member("Testb", "Officer", cls="MAGE", level=42), member("Testa", cls="odd", level=0),
               member("Teste", "Alt", "Alt of Testb")]
-        links = [link("Testa", "identified", "Alpha"), link("Testb", "review", "Beta")]
+        links = [link("Testa", "identified", "Alpha", "medium"), link("Testb", "review", "Beta")]
         _, doc, _ = make(ms, links)
         expected = {"guild": "Test Guild", "exportedAt": 1000000, "matchedAt": 5, "chars": [
             {"n": "Testa", "c": "Unknown", "l": 0, "r": "Member", "d": "Alpha"},

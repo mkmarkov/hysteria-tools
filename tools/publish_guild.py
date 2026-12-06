@@ -7,11 +7,13 @@ tools/publish_matching.py). It reads the addon's two exports:
 
 The document is public (anyone with the roster link can read it), so it holds only:
   n name, c class, l level, r rank, m main (Alt-rank characters only), d Discord display name (if matched),
-  k 1 when the link is confirmed (matching status "matched" only; "identified" guesses get d but not k).
+  k 1 when the link is firm (matching status "matched" or "identified" AND confidence "high"; medium-confidence
+  matches get d but not k; officer links and overrides come through as high).
 Never the notes themselves, Discord IDs, match reasons or who exported.
 
 An Alt-rank character's main is read from its officer note: the note names the main character, either in full
 ("Alt of Vex Malice", "Vex Malice") or by first name if that is unambiguous ("Vex alt").
+If the officer note names none, the public note is read the same way (only the resulting name is published).
 Without a usable note, a confirmed alt (k) takes as its main the one non-Alt character with a confirmed link to the
 same Discord name; none or several means no main.
 
@@ -30,7 +32,6 @@ import unicodedata
 
 ADDON = r"D:\Games\World of Warcraft\_forever_\Interface\AddOns\Hysteria"
 MATCHED = ("matched", "identified")
-CONFIRMED = "matched"  # only this status counts as a confirmed link (k)
 CLASSES = {"WARRIOR", "WARLOCK", "MAGE", "PRIEST", "DRUID", "SHAMAN", "PALADIN", "ROGUE", "HUNTER"}
 MAX_BYTES = 900_000  # Firestore's document limit is 1 MiB
 # words in an officer note that never name the main
@@ -111,8 +112,9 @@ def build_doc(roster, matching):
     members = roster["members"]
     discord = {fold(c["char"]): c["discordName"] for c in matching.get("chars", [])
                if c.get("status") in MATCHED and c.get("discordName")}
+    # a firm link (k): matched or identified, with high confidence
     confirmed = {fold(c["char"]): c["discordName"] for c in matching.get("chars", [])
-                 if c.get("status") == CONFIRMED and c.get("discordName")}
+                 if c.get("status") in MATCHED and c.get("confidence") == "high" and c.get("discordName")}
     by_full = {fold(m["name"]): m["name"] for m in members}
     by_first, rank_of = {}, {m["name"]: m["rank"] for m in members}
     for m in members:
@@ -132,7 +134,8 @@ def build_doc(roster, matching):
         k = confirmed.get(fold(m["name"]))
         if m.get("rank") == "Alt":
             alts += 1
-            main = resolve_main(m.get("officer_note") or "", m["name"], by_full, by_first, rank_of)
+            main = (resolve_main(m.get("officer_note") or "", m["name"], by_full, by_first, rank_of)
+                    or resolve_main(m.get("public_note") or "", m["name"], by_full, by_first, rank_of))
             if main:
                 by_note += 1
             elif k:
