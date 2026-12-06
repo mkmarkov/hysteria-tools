@@ -364,7 +364,7 @@ service cloud.firestore {
         && validName(d.by)
         && (!('to' in d) || validName(d.to))
         && (!('via' in d) || validName(d.via))
-        && (!('i' in d) || (d.i is int && d.i >= 1 && d.i <= 40))
+        && (!('i' in d) || (d.i is int && d.i >= 1 && d.i <= 100))
         && (!('item' in d) || (d.item is int && d.item >= 1 && d.item <= 9999999))
         && (!('a' in d) || logText(d, 'a', 60))
         && (!('b' in d) || logText(d, 'b', 60))

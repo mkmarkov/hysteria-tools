@@ -306,7 +306,7 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
     ['k empty', { k: '' }], ['k upper case', { k: 'Award' }], ['k 25 characters', { k: 'a'.repeat(25) }], ['k with a digit', { k: 'a1' }],
     ['by with a slash', { by: 'Bad/Name' }], ['by with U+202E', { by: 'Ab‮cd' }], ['by one character', { by: 'A' }],
     ['to with a dash', { to: 'Bad-Name' }], ['via with U+0085', { via: 'Ab\u0085cd' }],
-    ['i 0', { i: 0 }], ['i 41', { i: 41 }], ['i a double', { i: new Dbl(1.5) }],
+    ['i 0', { i: 0 }], ['i 101', { i: 101 }], ['i a double', { i: new Dbl(1.5) }],
     ['item 0', { item: 0 }], ['item 10000000', { item: 10000000 }], ['item a string', { item: 'item:1' }],
     ['a 61 characters', { a: 'a'.repeat(61) }], ['a with a pipe', { a: 'x|y' }], ['a with a newline', { a: 'x\ny' }],
     ['a with U+200B', { a: 'x​y' }], ['b 61 characters', { b: 'b'.repeat(61) }], ['b a number', { b: 5 }],
@@ -317,7 +317,7 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
     T('lootLog: ' + n, 'off1', 'create', 'lootLog', LL, ll(o), D);
   }
   for (const [n, o] of [['a 60 characters', { a: 'a'.repeat(60) }], ['a with a slash and a dash', { a: 'a/b-c' }],
-    ['a empty', { a: '' }], ['t 1700000000', { t: 1700000000 }], ['t a day ahead', { t: now + 80000 }], ['i 40', { i: 40 }],
+    ['a empty', { a: '' }], ['t 1700000000', { t: 1700000000 }], ['t a day ahead', { t: now + 80000 }], ['i 100', { i: 100 }],
     ['item 9999999', { item: 9999999 }], ['n 1000000', { n: 1000000 }], ['group 24 characters', { group: 'g'.repeat(24) }],
     ['sid 80 characters', { sid: 's'.repeat(80) }], ['k 24 characters', { k: 'a_'.repeat(12) }], ['by accented with a space', { by: 'Élodie Marie' }]]) {
     T('lootLog ok: ' + n, 'off1', 'create', 'lootLog', LL, ll(o), A);
