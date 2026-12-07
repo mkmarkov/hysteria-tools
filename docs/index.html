@@ -59,6 +59,7 @@ body.nobench #bench{display:none}
 .filters{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .filters input[type=text]{flex:1;min-width:120px}
 .chipbtn{font-size:12px;padding:3px 8px;border-radius:999px}
+#anToggle{flex:1;white-space:nowrap}
 .chipbtn.on{background:#2a3b5c;border-color:#3d5687}
 .clshead{margin:10px 4px 4px;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.6px;display:flex;gap:6px;align-items:center}
 .ch{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;border:1px solid transparent}
@@ -119,10 +120,11 @@ body.nobench #bench{display:none}
 .pick:hover{outline:1px solid var(--accent);outline-offset:1px}
 .pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;border:0;font-size:12px}
 .badge.pend{color:#8fb8ff;border-color:#2f4a7a;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.addname{border-top:1px solid var(--line);padding:6px 10px}
-.addname summary{cursor:pointer}
-.addname .anrow{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center}
-.addname input[type=text],.addname select{flex:1;min-width:0}
+.addname{display:none;border-bottom:1px solid var(--line);padding:4px 12px 10px}
+.addname.open{display:block}
+.addname .anrow{display:flex;gap:6px;margin-top:6px;align-items:center}
+.addname input[type=text],.addname select{flex:1 1 0;min-width:0}
+.addname label{display:flex;align-items:center;gap:4px;flex:none}
 .addpick{width:22px;height:20px;justify-content:center;color:var(--ok);font-weight:700;border:1px solid var(--line);background:var(--panel2)}
 .counts{display:flex;gap:10px;font-size:12px;margin-top:6px;flex-wrap:wrap}
 .counts b{font-weight:700}
@@ -171,7 +173,23 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .dlgfoot{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2b1e1e;border:1px solid #6b2f2f;color:#ffd0cc;padding:8px 14px;border-radius:8px;display:none;z-index:50;max-width:90vw}
 #toast.info{background:#1e2b22;border-color:#2f6b40;color:#d4f5dc}
+/* Players panel controls match the row text (14px) */
+#bench .colhead .chipbtn,#bench .colhead .small,#bench #benchCount{font-size:14px}
+#bench .colhead .chipbtn{padding:0 12px;min-height:32px}
+#bench input[type=text],#bench select{font-size:14px;min-height:32px}
+#bench input[type=checkbox]{width:16px;height:16px;margin:0 4px 0 0;vertical-align:-3px;accent-color:var(--accent)}
+#bench .colhead label.small{display:inline-flex;align-items:center}
+#bench .addname label{font-size:14px}
+#bench .addname button.primary{min-height:32px;font-size:14px;padding:0 14px}
+#bench #anToggle{min-height:34px;background:var(--gold);border-color:var(--gold);color:#1a1405;font-weight:700}
+#bench #anToggle:hover,#bench #anToggle.on{background:#f3d98a;border-color:#f3d98a}
+
 @media (min-width:2800px){
+  #bench .colhead .chipbtn,#bench .colhead .small,#bench #benchCount,#bench input[type=text],#bench select,#bench .addname label,#bench .addname button.primary{font-size:16px}
+  #bench .colhead .chipbtn,#bench input[type=text],#bench select,#bench .addname button.primary{min-height:38px}
+  #bench #anToggle{min-height:40px;font-size:17px}
+  #bench input[type=checkbox]{width:19px;height:19px}
+
   main{grid-template-columns:380px minmax(0,1fr)}
   body.nobench main{grid-template-columns:minmax(0,1fr)}
   #groups{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(300px,640px);justify-content:start;overflow-x:auto}
@@ -181,13 +199,13 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   header .chipbtn{padding:4px 11px}
   .grphead .acts button.icon{font-size:17px;padding:3px 7px}
   .grphead .acts svg{width:16px;height:16px}
-  .col.grp .colbody{font-size:15px}
+  .col.grp .colbody,#bench .colbody{font-size:15px}
   .ch .name,.slot .name{font-size:17px}
   .specs{font-size:13px}
   .ico{width:23px;height:23px}
   .ico.cls,.clshead .ico.cls{width:25px;height:25px}
   .role{width:10px;height:10px}
-  .badge{font-size:12px;padding:1px 6px}
+  .badge,.rank{font-size:12px;padding:1px 6px}
   .ch,.slot{padding:5px 7px}
   .rolehead,.clshead{font-size:12px}
 }
@@ -233,7 +251,6 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   #groups .col.grp.mshow,body[data-mview=all] #groups .col.grp{display:flex}
   body[data-mview^="g:"] #bench,body[data-mview=players] #groups{display:none}
   body[data-mview=players] #bench,body[data-mview=all] #bench{display:flex}
-  #bench .colhead{order:0}#bench .addname{order:1}#benchList{order:2}
   body[data-mview^="g:"] .col.grp,body[data-mview=players] #bench .colbody{max-height:none}
   .col.grp .colbody,.benchzone{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px 6px;align-content:start}
   .col.grp .colbody>:not(.slot),.benchzone>:not(.slot){grid-column:1/-1}
@@ -275,6 +292,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <section class="col" id="bench" data-drop="bench">
     <div class="colhead">
       <div class="row"><span class="ttl">Players</span><span id="benchCount" class="small"></span></div>
+      <div class="filters editonly"><button type="button" id="anToggle" class="chipbtn" aria-expanded="false" title="For someone who isn't in the guild sync yet. Placed the same way as a character from the list.">+ Add by name</button></div>
       <div class="filters viewtabs">
         <button class="chipbtn" data-view="chars" title="Every in-game character with its guild rank">Guild characters</button>
         <button class="chipbtn" data-view="discord" title="Discord members with all their characters (alts included). Characters not matched to a Discord name are only in Guild characters.">Discord names</button>
@@ -291,17 +309,14 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
       <div id="guildInfo" class="small"></div>
       <div id="flagInfo" class="small editonly"></div>
     </div>
-    <div class="colbody" id="benchList"></div>
-    <div class="addname editonly">
-      <details>
-        <summary class="small" title="For someone who isn't in the guild sync yet. Placed the same way as a character from the list.">Not in the list? Add by name</summary>
-        <div class="anrow"><input type="text" id="anName" maxlength="40" placeholder="Character name" autocomplete="off"></div>
-        <div class="anrow"><select id="anCls"><option value="">Class…</option></select><select id="anSpec"></select></div>
-        <div class="anrow"><select id="anGrp" title="Group"></select>
-          <label class="small"><input type="checkbox" id="anBench"> Bench</label>
-          <button type="button" id="anAdd" class="primary">Add</button></div>
-      </details>
+    <div class="addname editonly" id="addName">
+      <div class="anrow"><input type="text" id="anName" maxlength="40" placeholder="Character name" autocomplete="off"><button type="button" id="anClose" class="icon" title="Close">✕</button></div>
+      <div class="anrow"><select id="anCls"><option value="">Class…</option></select><select id="anSpec"></select></div>
+      <div class="anrow"><select id="anGrp" title="Group"></select>
+        <label><input type="checkbox" id="anBench"> Bench</label>
+        <button type="button" id="anAdd" class="primary">Add</button></div>
     </div>
+    <div class="colbody" id="benchList"></div>
   </section>
   <div id="groups"></div>
 </main>
@@ -1107,6 +1122,14 @@ function fillAnGroups() {
   const cur = an.grp.value;
   an.grp.replaceChildren(el("option", {value:""}, "Group…"), ...S.groups.filter(g => !isHidden(g)).map(g => el("option", {value:g.id, selected: g.id === cur}, g.name)));
 }
+function toggleAddName(open) {
+  const box = $("#addName"); open = open ?? !box.classList.contains("open");
+  box.classList.toggle("open", open); $("#anToggle").setAttribute("aria-expanded", open);
+  $("#anToggle").classList.toggle("on", open);
+  if (open) { if (S) fillAnGroups(); an.name.focus(); }
+}
+$("#anToggle").onclick = () => toggleAddName();
+$("#anClose").onclick = () => toggleAddName(false);
 $("#anAdd").onclick = async () => {
   let char = an.name.value.trim();
   const cls = an.cls.value;
