@@ -59,7 +59,7 @@ body.nobench #bench{display:none}
 .filters{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .filters input[type=text]{flex:1;min-width:120px}
 .chipbtn{font-size:12px;padding:3px 8px;border-radius:999px}
-#anToggle{flex:1;white-space:nowrap}
+#anToggle{white-space:nowrap}
 .chipbtn.on{background:#2a3b5c;border-color:#3d5687}
 .clshead{margin:10px 4px 4px;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.6px;display:flex;gap:6px;align-items:center}
 .ch{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;border:1px solid transparent}
@@ -181,13 +181,10 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 #bench .colhead label.small{display:inline-flex;align-items:center}
 #bench .addname label{font-size:14px}
 #bench .addname button.primary{min-height:32px;font-size:14px;padding:0 14px}
-#bench #anToggle{min-height:34px;background:var(--gold);border-color:var(--gold);color:#1a1405;font-weight:700}
-#bench #anToggle:hover,#bench #anToggle.on{background:#f3d98a;border-color:#f3d98a}
 
 @media (min-width:2800px){
   #bench .colhead .chipbtn,#bench .colhead .small,#bench #benchCount,#bench input[type=text],#bench select,#bench .addname label,#bench .addname button.primary{font-size:16px}
   #bench .colhead .chipbtn,#bench input[type=text],#bench select,#bench .addname button.primary{min-height:38px}
-  #bench #anToggle{min-height:40px;font-size:17px}
   #bench input[type=checkbox]{width:19px;height:19px}
 
   main{grid-template-columns:380px minmax(0,1fr)}
