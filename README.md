@@ -120,6 +120,10 @@ don't link to it yet; a later step can move the shared parts into one module. Lo
 `groupPreview({roster, guild, events, loot, audit, officer: true, gid})` in the browser console (edits stay
 on the page; nothing is sent to the bot).
 
+Test mode when served locally (`localhost` / `127.0.0.1` only): Officer unlock with the key `local` lets you edit a copy
+of the live data. Nothing is saved or sent to the bot; the Activity section lists your test edits; reload to start
+over. On the live site that key is just a wrong key (it is checked against the page's address, and it never signs in).
+
 ## Files
 - `docs/index.html` – the app (UI)
 - `docs/schedule.html` – per-group raid days, event picture and Discord channel

@@ -314,6 +314,10 @@ const provides = (b, x) => b.by.some(k => k === x.cls || k === x.cls + ":" + x.s
 
 // ---------- state ----------
 let db = null, ROSTER = null, access = null, LOCAL = false;
+// Local test: on localhost only, the key "local" unlocks editing on a copy of the live data. Nothing is written
+// anywhere (edits stay on the page until it's reloaded), so it grants nothing on the live site.
+const LOCAL_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname), LOCAL_KEY = "local";
+let localTest = false;
 let S = null, VERSION = null, officer = false, G = null;   // roster state, guild index (null while loading)
 let GID = null;
 // the page's sections, in order (jump links at the top); officersOnly sections are hidden from viewers
@@ -361,8 +365,14 @@ function placement() {
 // A roster change: the same transaction as the roster page (new version, backup of the old one, audit entry).
 async function op(body) {
   if (!officer) { toast("View only – unlock with your officer key"); return false; }
-  if (LOCAL) {   // local preview: edits stay on this page
-    try { const st = structuredClone(S); applyOp(st, body); S = st; VERSION++; render(); return true; }
+  if (LOCAL) {   // local preview / local test: edits stay on this page
+    try {
+      const st = structuredClone(S), what = describeOp(S, body);
+      applyOp(st, body); S = st; VERSION++;
+      if (localTest) AUDIT.unshift({who: "Local test", area: body.op === "setSchedule" ? "schedule" : "roster", text: what.text,
+        gid: what.gid, at: {toDate: () => new Date()}});
+      render(); return true;
+    }
     catch (e) { toast(e.message); return false; }
   }
   try {
@@ -451,9 +461,9 @@ function go(gid) {
 }
 function renderMode() {
   document.body.classList.toggle("ro", !officer);
-  $("#mode").textContent = officer ? "Editing" : "View only";
-  $("#mode").className = "pill" + (officer ? " edit" : "");
-  $("#modeBtn").textContent = officer ? "Lock" : "Officer unlock";
+  $("#mode").textContent = localTest ? "Local test · nothing is saved" : officer ? "Editing" : "View only";
+  $("#mode").className = "pill" + (localTest ? " off" : officer ? " edit" : "");
+  $("#modeBtn").textContent = localTest ? "Leave test" : officer ? "Lock" : "Officer unlock";
   const b = $("#bot");
   b.style.display = officer && botSeen !== undefined ? "" : "none";
   b.textContent = botOnline() ? "Bot online" : "Bot offline";
@@ -971,7 +981,7 @@ function cleanAward(id, d) {
 // name. Two single-field queries (no composite index needed), sorted here.
 function lootFor(g) {
   if (LOOT.has(g.id)) return LOOT.get(g.id);
-  if (LOCAL) return {list: [], err: ""};
+  if (LOCAL && !localTest) return {list: [], err: ""};
   LOOT.set(g.id, null);
   Promise.all([getDocs(query(collection(db, "loot"), where("gid", "==", g.id))),
                getDocs(query(collection(db, "loot"), where("group", "==", g.name)))]).then(([a, b]) => {
@@ -1086,12 +1096,16 @@ function refreshLive() {
 // ---------- officer unlock ----------
 function wireUnlock() {
   $("#modeBtn").onclick = async () => {
+    if (localTest) { if (confirm("Leave local test mode? Your test edits are thrown away.")) location.reload(); return; }
     if (officer) { if (confirm("Lock editing on this browser? You'll need your officer key to edit again.")) { await access.lock(); } return; }
     $("#officerKey").value = ""; $("#unlockDlg").showModal(); $("#officerKey").focus();
   };
   $("#unlockCancel").onclick = () => $("#unlockDlg").close();
+  if (LOCAL_HOST) $("#unlockForm .db").append(el("span", {class: "small"},
+    "Running locally: the key ", el("b", {}, LOCAL_KEY), " opens a test mode where nothing is saved."));
   $("#unlockForm").onsubmit = async e => {
     e.preventDefault();
+    if (LOCAL_HOST && $("#officerKey").value.trim() === LOCAL_KEY) { $("#unlockDlg").close(); startLocalTest(); return; }
     const btn = $("#unlockOk"); btn.disabled = true;
     try { await access.unlock($("#officerKey").value); $("#unlockDlg").close(); toast("Editing unlocked on this browser", true); }
     catch (err) { toast(err.code === "wrong-key" || err.code === "not-set-up" ? err.message : "Could not unlock: " + (err.message || err.code)); }
@@ -1150,6 +1164,17 @@ window.groupPreview = ({roster, guild = {chars: []}, events = {}, loot = [], aud
   draft = null; scheduleCard = null;
   go(gid || (S.groups[0] && S.groups[0].id));
 };
+
+// the local test unlock (see LOCAL_KEY): stop listening to the live data and edit a copy of what's loaded
+function startLocalTest() {
+  if (!S) { toast("Wait for the roster to load first"); return; }
+  LOCAL = true; localTest = true; stops.forEach(f => f()); if (stopBot) { stopBot(); stopBot = null; }
+  S = structuredClone(S); officer = true; botSeen = undefined;
+  AUDIT = []; auditFull = true; auditErr = ""; draft = null; scheduleCard = null;
+  window.groupPreview.fakeBot = null;
+  render();
+  toast("Local test: edit freely, nothing is saved or sent to the bot. Reload to start over.", true);
+}
 </script>
 </body>
 </html>
