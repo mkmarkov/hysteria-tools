@@ -47,8 +47,14 @@ notes or Discord IDs) and lists the Alt-rank characters whose officer note names
 then `/hys json`, copy the text and paste it. The page builds the list the way `publish_guild.py` does (an Alt's main from
 its officer note, then its public note, then a firm Discord link; else it keeps the main it had), shows what changes
 (new, gone, levels, ranks, alts) and saves `guild/roster` with an audit entry. Notes never leave the browser. Discord
-names (`d`, `k`) are kept for characters already on the list; new characters get theirs at the next full sync above.
+names (`d`, `k`) are kept for characters already on the list; new characters get theirs at the next Discord sync.
 Needs the `guild` rule in `firestore.rules` (officers may write `guild/roster`).
+
+**Discord names from the site** (same dialog, "⟳ Sync Discord names"): sends a `guild_sync` request to the bot, which
+matches the list to the Discord server with the addon's own `tools/align.py` (checked matches, the nickname rule for new
+characters, officers' links from the matching page), then writes the Discord names on `guild/roster` and the matching
+page's document (hysteria-bot README → "Discord names on the player list"). The bot must be running on the PC with the
+addon. In-game `MATCHED` officer notes still come from the local run above.
 
 **Linking on the matching page** (`docs/matching.html`, opened with its secret link): an officer who unlocked on the
 roster page links a character to a Discord name with 🔗, or clicks a name under "Discord, no character". "Not linked"

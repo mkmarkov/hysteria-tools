@@ -199,6 +199,7 @@ dialog::backdrop{background:#000a}
       main are saved (never the notes). Discord names stay as they are; new characters get theirs at the next Discord sync.</span>
     <textarea id="plText" placeholder="Paste the /hys json text here" spellcheck="false" style="min-height:110px;font-family:Consolas,monospace;font-size:12px"></textarea>
     <div id="plOut"></div>
+    <div id="plSync" style="border-top:1px solid var(--line);padding-top:10px"></div>
   </div>
   <div class="df"><span class="spacer"></span><button id="plCancel">Cancel</button><button class="primary" id="plSave" disabled>Save player list</button></div>
 </div></dialog>
@@ -753,7 +754,37 @@ let plPlan = null;
 function openPlayers() {
   plPlan = null;
   $("#plText").value = ""; $("#plOut").replaceChildren(); $("#plSave").disabled = true;
+  drawSync();
   $("#plDlg").showModal(); $("#plText").focus();
+}
+// Discord names: the bot matches the list's characters to Discord members (hysteria-bot guildsync.py: the checked
+// match list, the nickname rules for new characters, officer links from the matching page) and writes d / k back
+let syncState = null;      // null, {busy: true}, {result}, {error}
+function drawSync() {
+  const box = $("#plSync"), named = G ? G.chars.filter(c => c.discord).length : 0, r = syncState && syncState.result;
+  box.replaceChildren(...[
+    el("div", {class: "row"}, el("b", {}, "Discord names"), el("span", {class: "spacer"}),
+      el("button", {disabled: !!(syncState && syncState.busy), onclick: syncDiscord}, syncState && syncState.busy ? "Syncing…" : "⟳ Sync Discord names")),
+    el("div", {class: "small", style: "margin-top:4px"},
+      `${named} characters have a Discord name` + (GRAW.matchedAt > 1e12 ? `, matched ${fmtDay(GRAW.matchedAt)}` : "") +
+      ". The bot matches the list to the Discord server: the checked matches, the (Charname) nickname rule for new" +
+      " characters, and officers' links from the matching page. Save a new player list first if you have one."),
+    syncState && syncState.busy && !botOnline() ? el("div", {class: "small", style: "color:var(--warn)"}, "The bot looks offline: it runs the sync when it's back.") : null,
+    r ? el("div", {class: "small", style: "margin-top:4px;color:var(--ok)"},
+      `Done: ${r.discordNames} with a Discord name (${r.firm} firm) · ${r.matched} matched, ${r.identified} identified,` +
+      ` ${r.review} to review, ${r.unmatched} not linked` + (r.matchingPage ? " · matching page updated" : "")) : null,
+    syncState && syncState.error ? el("div", {class: "banner", style: "margin-top:6px"}, "Sync failed: " + syncState.error) : null,
+  ].filter(Boolean));
+}
+async function syncDiscord() {
+  if (!officer || (syncState && syncState.busy)) return;
+  syncState = {busy: true}; drawSync();
+  try {
+    const result = await askBot({type: "guild_sync", gid: ""}, ["roster", "Asked the bot to sync the player list's Discord names"]);
+    syncState = result.skipped ? {error: "another sync ran less than a minute ago; try again shortly"} : {result};
+  } catch (e) { syncState = {error: botError(e)}; }
+  if ($("#plDlg").open) drawSync();
+  if (syncState.result) toast("Discord names synced", true);
 }
 function analysePlayers() {
   const out = $("#plOut"), text = $("#plText").value;
