@@ -115,8 +115,8 @@ so roster and loot start level:
 
 Officers unlock on the page itself. It saves exactly what the roster and schedule pages save (same roster
 transaction, backup and audit entry; same bot requests), so it needs no new Firestore rules. Its roster, schedule
-and loot code are copies of the code in `index.html`, `schedule.html` and `loot.html`, which are unchanged and
-don't link to it yet; a later step can move the shared parts into one module. Local test without Firestore:
+and loot code are copies of the code in `index.html`, `schedule.html` and `loot.html` (those pages link to it from
+their header, "Group dashboard"); a later step can move the shared parts into one module. Local test without Firestore:
 `groupPreview({roster, guild, events, loot, audit, officer: true, gid})` in the browser console (edits stay
 on the page; nothing is sent to the bot).
 

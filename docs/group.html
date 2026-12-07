@@ -209,7 +209,7 @@ dialog::backdrop{background:#000a}
 // group.html?g=<group id>. Everyone can view; officers edit after unlocking (officer.js).
 // It writes exactly what the roster and schedule pages write (same roster transaction with backup and audit entry,
 // same bot requests), so it needs no rule changes. The roster, schedule and loot parts are copies of the code in
-// index.html, schedule.html and loot.html; those pages are unchanged.
+// index.html, schedule.html and loot.html (keep them in step); those pages only link here.
 import { firebaseConfig } from "./firebase-config.js";
 import { applyOp, describeOp, OpError, CLASSES, SCHEMA, slotName, isCurrentState, IMAGE_SLOTS, MAX_RAID_DAYS } from "./ops.js?v=3";
 import { auditEntry, auditRef } from "./audit.js";
