@@ -1,4 +1,4 @@
-# Rules tests (helper uploads)
+﻿# Rules tests (helper uploads)
 
 `rules-test/run.js` runs every case below against the local Firestore emulator (282 cases, all passing at the time of
 writing). It uses only the demo project `demo-hysteria` and made-up keys and names; it never touches the live project.
@@ -141,6 +141,10 @@ rules run (REST documentId); a plain upsert over it reaches the rules and gets 4
 | officer | create | i 0, 101, a double; item 0, 10000000, a string; n 1000001 | deny |
 | officer | create | a or b of 61 characters, with `|`, newline, U+200B, or a number | deny |
 | officer | create | group of 25 characters or with `|` | deny |
+| officer | create | k utoaward, histvoid (with or without b), ules (sid -) with valid fields | allow |
+| officer | create | those kinds with an unknown extra field; k Autoaward; rules with b of 61 characters | deny |
+
+The rules have no kind list: k is any 1 to 24 of a-z and _, so a new kind needs no rules change.
 | officer | create | uploaderUid of another user; uploadedAt 25 hours old, 61 minutes ahead, or a string | deny |
 | officer | create | unknown extra field; any one required field missing (6 cases) | deny |
 | officer | create | bounds: a 60 characters, a with `/` and `-`, a empty, t 1700000000, t a day ahead, i 100, item 9999999, n 0, n 1000000, uploadedAt 23 hours old, uploadedAt 59 minutes ahead, group 24, sid 80, k 24, accented name with a space | allow |

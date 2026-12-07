@@ -342,6 +342,15 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
     ['sid 80 characters', { sid: 's'.repeat(80) }], ['k 24 characters', { k: 'a_'.repeat(12) }], ['by accented with a space', { by: 'Élodie Marie' }]]) {
     T('lootLog ok: ' + n, 'off1', 'create', 'lootLog', LL, ll(o), A);
   }
+  // autoaward, histvoid, rules: the rules have no kind list (k is any 1..24 of a-z and _), so these are format checks
+  for (const [k, o] of [['autoaward', { b: 'Disenchant' }], ['histvoid', { b: 'Mistake' }], ['histvoid', { b: undefined }],
+    ['rules', { b: 'autoaward, council', sid: '-', to: undefined, i: undefined, item: undefined }]]) {
+    const e = ll({ k, ...o }); for (const f of Object.keys(e)) if (e[f] === undefined) delete e[f];
+    T('lootLog kind ' + k + ' allowed' + (o.b === undefined ? ' without b' : ''), 'off1', 'create', 'lootLog', LL, e, A);
+    T('lootLog kind ' + k + ' with an unknown extra field', 'off1', 'create', 'lootLog', LL, { ...e, extra: 1 }, D);
+  }
+  T('lootLog unknown kind with upper case', 'off1', 'create', 'lootLog', LL, ll({ k: 'Autoaward' }), D);
+  T('lootLog kind rules with b of 61 characters', 'off1', 'create', 'lootLog', LL, ll({ k: 'rules', sid: '-', b: 'b'.repeat(61) }), D);
   for (const k of ['t', 'sid', 'k', 'by', 'uploaderUid', 'uploadedAt']) T('lootLog missing ' + k, 'off1', 'create', 'lootLog', LL, without(ll(), k), D);
 }
 
