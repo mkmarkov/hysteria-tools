@@ -258,6 +258,23 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   T('loot create rev 1000', 'off1', 'create', 'loot', LID, loot({ rev: 1000 }), A);
   T('loot create rev 1001', 'off1', 'create', 'loot', LID, loot({ rev: 1001 }), D);
   T('loot create rev 0', 'off1', 'create', 'loot', LID, loot({ rev: 0 }), D);
+  // item name and quality (optional)
+  T('loot create with name and q', 'off1', 'create', 'loot', LID, loot({ name: 'Band of Testing', q: 4 }), A);
+  T('loot create without name and q', 'off1', 'create', 'loot', LID, loot(), A);
+  T('loot create with a 100-character name, q 0', 'off1', 'create', 'loot', LID, loot({ name: 'a'.repeat(100), q: 0 }), A);
+  T('loot create with q 7', 'off1', 'create', 'loot', LID, loot({ q: 7 }), A);
+  T('loot create with a name of non-ASCII letters', 'off1', 'create', 'loot', LID, loot({ name: 'Bague de Lumière' }), A);
+  T('loot create with a 101-character name', 'off1', 'create', 'loot', LID, loot({ name: 'a'.repeat(101) }), D);
+  T('loot create with a control character in the name', 'off1', 'create', 'loot', LID, loot({ name: 'Bad\u0001name' }), D);
+  T('loot create with a newline in the name', 'off1', 'create', 'loot', LID, loot({ name: 'Bad\nname' }), D);
+  T('loot create with a | in the name', 'off1', 'create', 'loot', LID, loot({ name: '|cffff0000Red|r' }), D);
+  T('loot create with U+0085 in the name', 'off1', 'create', 'loot', LID, loot({ name: 'Ab\u0085cd' }), D);
+  T('loot create with q 8', 'off1', 'create', 'loot', LID, loot({ q: 8 }), D);
+  T('loot create with q -1', 'off1', 'create', 'loot', LID, loot({ q: -1 }), D);
+  T('loot create with q a string', 'off1', 'create', 'loot', LID, loot({ q: '3' }), D);
+  T('loot create with q a double', 'off1', 'create', 'loot', LID, loot({ q: new Dbl(3.5) }), D);
+  T('loot create with name a number', 'off1', 'create', 'loot', LID, loot({ name: 5 }), D);
+  T('loot create with name a list', 'off1', 'create', 'loot', LID, loot({ name: ['x'] }), D);
   T('loot create rev a double', 'off1', 'create', 'loot', LID, loot({ rev: new Dbl(1.5) }), D);
   for (const id of ['Loot_x', 'other_x', 'loot_a/b', 'loot-x']) T('loot bad id ' + id, 'off1', 'create', 'loot', id, l, id.includes('/') ? R : D);
   for (const [n, o] of [['winner with a slash', { winner: 'Bad/Name' }], ['owner with U+0085', { owner: 'Ab\u0085cd' }],

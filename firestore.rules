@@ -173,7 +173,7 @@ service cloud.firestore {
       return id.size() <= 200 && id.matches('loot_[a-z0-9_]+')
         && d.keys().hasOnly(['recordId', 'rev', 't', 'sid', 'group', 'gid', 'instance', 'boss', 'item', 'itemID',
              'winner', 'response', 'rcode', 'reason', 'owner', 'method', 'given', 'void', 'replaced',
-             'uploadedAt', 'uploaderUid'])
+             'name', 'q', 'uploadedAt', 'uploaderUid'])
         && d.keys().hasAll(['recordId', 'rev', 't', 'winner', 'owner', 'uploadedAt', 'uploaderUid'])
         && boundedStr(d, 'recordId', 1, 120)
         && d.rev is int && d.rev >= 1 && d.rev <= 1000
@@ -193,7 +193,9 @@ service cloud.firestore {
         && (!('method' in d) || d.method in ['', 'ML', 'trade', 'manual'])
         && (!('given' in d) || d.given == 0 || validTime(d.given))
         && (!('void' in d) || d['void'] is bool)
-        && (!('replaced' in d) || replacedOk(d.replaced));
+        && (!('replaced' in d) || replacedOk(d.replaced))
+        && (!('name' in d) || (boundedStr(d, 'name', 0, 100) && d.name.matches('[^\\p{C}\\p{Zl}\\p{Zp}|]*')))
+        && (!('q' in d) || (d.q is int && d.q >= 0 && d.q <= 7));
     }
 
     // Raid schedule (schedule.html): officers ask the bot to create or delete a group's Raid-Helper event for one date,

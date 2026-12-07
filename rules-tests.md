@@ -109,6 +109,8 @@ replaced one item, uploaderUid = own uid.
 | officer | upsert | same id with rev 2 | allow |
 | officer | create | rev 15, 1000 | allow |
 | officer | create | rev 1001, 0, a double | deny |
+| officer | create | with `name` and `q`; without them; a 100-character name and q 0; q 7; a name with accents | allow |
+| officer | create | name of 101 characters, with a control character, a newline, U+0085 or `\|`; q 8, -1, `"3"`, a double; name a number or a list | deny |
 | officer | create | id `Loot_x`, `other_x`, `loot-x` | deny |
 | officer | create | id `loot_a/b` | refused (400) |
 | officer | create | winner with `/`, owner with U+0085, boss 61 characters, response 17, method `auto`, rcode 6 | deny |
