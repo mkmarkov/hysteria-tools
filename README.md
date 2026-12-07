@@ -43,7 +43,8 @@ D:\Work\hysteria-bot\.venv\Scripts\python tools/publish_guild.py --env-file D:\W
 It writes Firestore `guild/roster` (public: name, class, level, rank, an alt's main and the matched Discord name; never
 notes or Discord IDs) and lists the Alt-rank characters whose officer note names no main. `--dry-run` checks first.
 
-**Officers can update the list without the scripts** (group dashboard → Roster → "⟳ Player list"): in game `/hys export`,
+**Officers can update the list without the scripts** (group dashboard → Roster → "⟳ Player list", or the same button
+in the matching page's header once unlocked; the code is shared in `docs/players.js`): in game `/hys export`,
 then `/hys json`, copy the text and paste it. The page builds the list the way `publish_guild.py` does (an Alt's main from
 its officer note, then its public note, then a firm Discord link; else it keeps the main it had), shows what changes
 (new, gone, levels, ranks, alts) and saves `guild/roster` with an audit entry. Notes never leave the browser. Discord

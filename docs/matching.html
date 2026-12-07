@@ -79,6 +79,7 @@ button.primary{background:#2a3b5c;border-color:#3d5687}
   <h1>Hysteria · Discord name matching</h1>
   <span id="updated" class="small"></span>
   <span class="spacer"></span>
+  <button id="plBtn" hidden title="Update the player list from the guild addon's /hys json, and sync its Discord names">⟳ Player list</button>
   <span id="officer" class="small"></span>
 </header>
 <div id="app"><div class="msg">Loading…</div></div>
@@ -98,6 +99,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getFirestore, doc, collection, onSnapshot, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { officerAccess } from "./officer.js?v=2";
 import { auditEntry, auditRef } from "./audit.js";
+import { openPlayerList, savePlayerList, askBot } from "./players.js";
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -394,6 +396,7 @@ function openLink(char = "", name = "", joined = "") {
 
 function officerLabel() {
   const o = $("#officer");
+  $("#plBtn").hidden = !officer;
   if (officer) o.replaceChildren(el("span", {style: editsErr ? "color:var(--warn)" : "color:var(--ok)"},
     editsErr || "Officer: use 🔗 to link characters"));
   else o.replaceChildren(el("a", {href: "./", title: "Unlock editing with your officer key on the roster page, then come back"},
@@ -413,9 +416,25 @@ function accept(data) {
 // for local testing with sample data from the console; previewEdits ({key: linkEdit}) shows the officer view
 // (display only: saving still needs a real officer unlock, which the Firestore rules check)
 window.matchingPreview = (data, previewEdits) => {
+  PREVIEW = true;
   if (previewEdits) { officer = true; edits = previewEdits; officerLabel(); }
   accept(data);
 };
+
+// officers update the player list (guild/roster, which the bot's Discord sync matches) from the guild addon's /hys json
+// export, and ask the bot to sync the Discord names, which also rewrites this page's document (docs/players.js)
+let GUILD = null, PREVIEW = false;
+$("#plBtn").onclick = () => {
+  if (!officer) return;
+  const preview = () => { throw new Error("preview: nothing is saved or sent"); };
+  openPlayerList({
+    guild: () => GUILD || {},
+    save: (data, text) => PREVIEW ? preview() : savePlayerList(db, access, data, text),
+    sync: (fields, log) => PREVIEW ? preview() : askBot(db, access, fields, log),
+    toast,
+  });
+};
+window.matchingPreviewGuild = g => { GUILD = g; };
 
 if (!KEY) message("This page needs its private link (ask an officer). The link ends with #k=…");
 else if (!firebaseConfig || !firebaseConfig.projectId) message("Not configured.");
@@ -439,6 +458,7 @@ else {
     else closeLink();
     officerLabel(); if (D) render();
   });
+  onSnapshot(doc(db, "guild", "roster"), snap => { GUILD = snap.exists() ? snap.data() : null; }, () => {});
   onSnapshot(doc(db, "matching", KEY), snap => {
     if (!snap.exists()) message("No matching data has been published yet.");
     else accept(snap.data());
