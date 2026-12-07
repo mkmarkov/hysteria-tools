@@ -116,8 +116,8 @@ its quality colour when the award carries `name` and `q` (requested from the add
 
 ## Group dashboard
 `group.html?g=<group id>` shows one raid group on one page (pick the group at the top; links under the header
-jump to each section). On wide screens it is two columns in two rows: overview | schedule, then roster | loot (and activity),
-so roster and loot start level:
+jump to each section). On wide screens it is two columns that stack on their own: overview and roster on the left, loot
+and schedule (and activity) on the right, so a short section leaves no gap:
 - **Overview**: raid size, bench, tanks / healers / DPS, classes, raid leader, the next raids and their Discord events,
   buffs and debuffs covered or missing.
 - **Roster**: members by role and bench; officers change spec, set the leader, move between raid and bench or to another
