@@ -191,6 +191,18 @@ dialog::backdrop{background:#000a}
   <div class="df"><span class="spacer"></span><button type="button" id="unlockCancel">Cancel</button><button class="primary" id="unlockOk">Unlock</button></div>
 </div></form></dialog>
 
+<dialog id="plDlg"><div class="dlg">
+  <div class="dh"><b>Update the player list</b><span class="spacer"></span><button id="plClose" class="mini">✕</button></div>
+  <div class="db">
+    <span class="small">In game, with the guild addon: <b>/hys export</b> and wait for "saved … members", then <b>/hys json</b>.
+      Click the text, press Ctrl+A, Ctrl+C, and paste it below. Only each character's name, class, level, rank and an alt's
+      main are saved (never the notes). Discord names stay as they are; new characters get theirs at the next Discord sync.</span>
+    <textarea id="plText" placeholder="Paste the /hys json text here" spellcheck="false" style="min-height:110px;font-family:Consolas,monospace;font-size:12px"></textarea>
+    <div id="plOut"></div>
+  </div>
+  <div class="df"><span class="spacer"></span><button id="plCancel">Cancel</button><button class="primary" id="plSave" disabled>Save player list</button></div>
+</div></dialog>
+
 <dialog id="suDlg"><div class="dlg">
   <div class="dh"><b id="suTitle"></b><span class="spacer"></span><button id="suRefresh" class="mini">↻ Check again</button><button id="suClose" class="mini">✕</button></div>
   <div class="db" id="suBody"></div>
@@ -319,6 +331,7 @@ let db = null, ROSTER = null, access = null, LOCAL = false;
 const LOCAL_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname), LOCAL_KEY = "local";
 let localTest = false;
 let S = null, VERSION = null, officer = false, G = null;   // roster state, guild index (null while loading)
+let GRAW = {};             // the guild/roster document itself (the player list update builds on it)
 let GID = null;
 // the page's sections, in order (jump links at the top); officersOnly sections are hidden from viewers
 const SECTIONS = [["overview", "Overview"], ["roster", "Roster"], ["schedule", "Schedule"], ["loot", "Loot"], ["activity", "Activity", true]];
@@ -641,7 +654,10 @@ function addCard(g) {
   const cls = el("select", {onchange: e => { UI.cls = e.target.value; render(); }}, el("option", {value: ""}, "All classes"),
     Object.keys(CLASSES).filter(c => c !== "Unknown").map(c => el("option", {value: c, selected: UI.cls === c, style: `color:var(--${c})`}, c)));
   return el("section", {class: "card editonly"},
-    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Add characters"), el("span", {class: "small"}, `${list.length} found`)),
+    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Add characters"), el("span", {class: "small"}, `${list.length} found`),
+      el("span", {class: "spacer"}), el("button", {class: "mini", onclick: openPlayers,
+        title: `Player list: ${G.chars.length} guild characters` + (GRAW.exportedAt ? `, from the guild export of ${fmtDay(GRAW.exportedAt)}` : "")
+          + ". Update it from the guild addon's /hys json."}, "⟳ Player list")),
     el("div", {class: "sec"}, el("div", {class: "row"}, search),
       el("div", {class: "row", style: "margin-top:6px"}, cls,
         el("label", {class: "chk"}, el("input", {type: "checkbox", checked: UI.only60, onchange: e => { UI.only60 = e.target.checked; render(); }}), "Level 60 only"))),
@@ -657,6 +673,132 @@ function addCard(g) {
     }), list.length > shown.length ? el("div", {class: "empty"}, `${list.length - shown.length} more: search to narrow down`) : null,
       !list.length ? el("div", {class: "empty"}, "No character matches.") : null));
 }
+// ---------- player list update (officers paste the guild addon's /hys json) ----------
+// Builds guild/roster the way tools/publish_guild.py does (n c l r, m for Alt-rank characters), in the browser, so the
+// officer notes never leave it. Discord names (d) and firm links (k) are kept from the current list for characters still
+// in the guild; only the Discord sync (publish_guild.py, later the bot) adds new ones. An Alt's main: its officer note,
+// then its public note, then the one non-Alt character with the same firm Discord link, else the main it already had.
+const MAIN_STOP = new Set(("alt alts of na main mains the on for char is my alter alterego ot twink and or healer heal tank dps holy " +
+  "shadow prot resto feral warrior warlock mage priest druid shaman paladin rogue hunter hunt pala lock").split(" "));
+const GUILD_CLASSES = new Set(["WARRIOR", "WARLOCK", "MAGE", "PRIEST", "DRUID", "SHAMAN", "PALADIN", "ROGUE", "HUNTER"]);
+const nkey = n => fold(n).trim();
+const words = s => fold(s).match(/\p{L}+/gu) || [];
+const fmtDay = ms => new Date(ms).toLocaleString(undefined, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+function resolveMain(note, me, byFull, byFirst, rankOf) {
+  const w = words(note);
+  for (let i = 0; i < w.length - 1; i++) { const hit = byFull.get(w[i] + " " + w[i + 1]); if (hit && hit !== me) return hit; }
+  for (const x of w) {
+    if (MAIN_STOP.has(x) || x.length < 3) continue;
+    const hits = (byFirst.get(x) || []).filter(n => n !== me), mains = hits.filter(n => rankOf.get(n) !== "Alt");
+    const pick = mains.length ? mains : hits;
+    if (pick.length === 1) return pick[0];
+  }
+  return null;
+}
+function parseExport(text) {
+  let j;
+  try { j = JSON.parse(text.trim()); } catch (e) { throw new Error("That isn't the /hys json text (" + e.message + ")."); }
+  if (!j || j.source !== "wow-guild" || !Array.isArray(j.members)) throw new Error("That isn't the /hys json text: it has no guild members.");
+  const members = j.members.filter(m => m && typeof m.name === "string" && m.name.trim()).map(m => ({...m, name: m.name.trim()}));
+  if (!members.length) throw new Error("The export has no members.");
+  if (!(Number(j.exported_at) > 0)) throw new Error("The export has no time: run /hys export again.");
+  return {...j, members};
+}
+function buildPlayers(exp, prev) {
+  const members = exp.members, prevChars = prev.chars || [];
+  const prevBy = new Map(prevChars.map(c => [nkey(c.n), c]));
+  const byFull = new Map(members.map(m => [nkey(m.name), m.name])), byFirst = new Map();
+  const rankOf = new Map(members.map(m => [m.name, String(m.rank || "")]));
+  for (const m of members) { const f = nkey(m.name).split(" ")[0]; byFirst.set(f, [...(byFirst.get(f) || []), m.name]); }
+  const firm = n => { const p = prevBy.get(nkey(n)); return p && p.k && p.d ? p.d : null; };
+  const mainsOf = new Map();
+  for (const m of members) { const d = firm(m.name); if (d && m.rank !== "Alt") mainsOf.set(fold(d), [...(mainsOf.get(fold(d)) || []), m.name]); }
+  const rep = {joined: [], left: [], levels: 0, ranks: 0, alts: 0, byNote: 0, byLink: 0, kept: 0, unresolved: [], discord: 0};
+  const chars = [];
+  for (const m of [...members].sort((a, b) => nkey(a.name) < nkey(b.name) ? -1 : nkey(a.name) > nkey(b.name) ? 1 : 0)) {
+    const cls = String(m.class || "").toUpperCase(), p = prevBy.get(nkey(m.name));
+    const c = {n: m.name, c: GUILD_CLASSES.has(cls) ? cls[0] + cls.slice(1).toLowerCase() : "Unknown", l: parseInt(m.level, 10) || 0, r: String(m.rank || "")};
+    if (!p) rep.joined.push(m.name);
+    else { if ((p.l || 0) !== c.l) rep.levels++; if ((p.r || "") !== c.r) rep.ranks++; }
+    if (c.r === "Alt") {
+      rep.alts++;
+      let main = resolveMain(m.officer_note, m.name, byFull, byFirst, rankOf) || resolveMain(m.public_note, m.name, byFull, byFirst, rankOf);
+      if (main) rep.byNote++;
+      else {
+        const d = firm(m.name), hits = d ? (mainsOf.get(fold(d)) || []).filter(n => n !== m.name) : [];
+        if (hits.length === 1) { main = hits[0]; rep.byLink++; }
+      }
+      if (!main && p && p.m && byFull.has(nkey(p.m)) && byFull.get(nkey(p.m)) !== m.name) { main = byFull.get(nkey(p.m)); rep.kept++; }
+      if (main) c.m = main; else rep.unresolved.push(m.name);
+    }
+    if (p && p.d) { c.d = p.d; rep.discord++; }
+    if (p && p.k) c.k = 1;
+    chars.push(c);
+  }
+  const now = new Set(members.map(m => nkey(m.name)));
+  for (const c of prevChars) if (!now.has(nkey(c.n))) rep.left.push(c.n);
+  const out = {guild: String(exp.guild || prev.guild || ""), exportedAt: Math.round(Number(exp.exported_at) * 1000),
+    matchedAt: Number(prev.matchedAt) || 0, chars, publishedAt: Date.now()};
+  const json = JSON.stringify(out), errors = [], warnings = [];
+  if (/\b\d{17,20}\b/.test(json)) errors.push("Something in it looks like a Discord ID, so it isn't saved.");
+  if (new TextEncoder().encode(json).length > 900000) errors.push("The list is too big for one Firestore document.");
+  if (prev.guild && exp.guild && prev.guild !== exp.guild) errors.push(`The export is from "${exp.guild}", but the player list is "${prev.guild}".`);
+  if (Number(exp.total) > members.length) warnings.push(`The export has ${members.length} of ${exp.total} members: in game, tick "Show offline members" and run /hys export again.`);
+  if (prevChars.length && chars.length < 0.8 * prevChars.length) warnings.push(`${chars.length} characters, the list now has ${prevChars.length}: was the scan complete?`);
+  if (prev.exportedAt && out.exportedAt <= prev.exportedAt) warnings.push(`This export isn't newer than the one the list was made from (${fmtDay(prev.exportedAt)}).`);
+  if (rep.alts && !members.some(m => m.officer_note)) warnings.push("The export has no officer notes (they're only visible to some ranks), so alts' mains come from public notes, Discord links or the current list.");
+  return {doc: out, rep, errors, warnings};
+}
+let plPlan = null;
+function openPlayers() {
+  plPlan = null;
+  $("#plText").value = ""; $("#plOut").replaceChildren(); $("#plSave").disabled = true;
+  $("#plDlg").showModal(); $("#plText").focus();
+}
+function analysePlayers() {
+  const out = $("#plOut"), text = $("#plText").value;
+  plPlan = null; $("#plSave").disabled = true;
+  if (!text.trim()) { out.replaceChildren(); return; }
+  let plan;
+  try { plan = buildPlayers(parseExport(text), GRAW || {}); }
+  catch (e) { out.replaceChildren(el("div", {class: "banner"}, e.message)); return; }
+  const r = plan.rep, names = (list, n = 25) => list.slice(0, n).join(", ") + (list.length > n ? ` and ${list.length - n} more` : "");
+  out.replaceChildren(
+    ...plan.errors.map(t => el("div", {class: "banner"}, t)),
+    ...plan.warnings.map(t => el("div", {class: "banner", style: "border-color:#6b5230;background:#2a2114;color:var(--warn)"}, t)),
+    el("ul", {class: "small", style: "margin:4px 0 0;padding-left:18px;line-height:1.6"},
+      el("li", {}, el("b", {}, `${plan.doc.chars.length} characters`), ` from the export of ${fmtDay(plan.doc.exportedAt)}`,
+        `: ${r.joined.length} new, ${r.left.length} no longer in the guild, ${r.levels} level and ${r.ranks} rank changes.`),
+      r.joined.length ? el("li", {}, "New: " + names(r.joined)) : null,
+      r.left.length ? el("li", {}, "Gone: " + names(r.left) + ". Anyone of them in a raid group stays there, just without guild details.") : null,
+      el("li", {}, `${r.alts} alts: ${r.byNote} main from their notes, ${r.byLink} from their Discord link, ${r.kept} keep their current main, ${r.unresolved.length} without a main.`),
+      el("li", {}, `${r.discord} characters keep their Discord name` + (r.joined.length ? "; new characters get theirs at the next Discord sync." : "."))));
+  if (!plan.errors.length) { plPlan = plan; $("#plSave").disabled = false; }
+}
+async function savePlayers() {
+  const plan = plPlan;
+  if (!plan || !officer) return;
+  const r = plan.rep;
+  const text = `Updated the player list from the guild export: ${plan.doc.chars.length} characters (${r.joined.length} new, ${r.left.length} gone)`;
+  if (LOCAL) {
+    GRAW = plan.doc; G = indexGuild(plan.doc);
+    if (localTest) AUDIT.unshift({who: "Local test", area: "roster", text, at: {toDate: () => new Date()}});
+    $("#plDlg").close(); render(); toast("Player list updated on this page" + (localTest ? " (local test: nothing saved)" : ""), true);
+    return;
+  }
+  const btn = $("#plSave"); btn.disabled = true;
+  try {
+    const b = writeBatch(db);
+    b.set(doc(db, "guild", "roster"), plan.doc);
+    b.set(auditRef(db), auditEntry(access, "roster", "players", text));
+    await b.commit();
+    $("#plDlg").close(); toast("Player list updated", true);
+  } catch (e) {
+    toast(denied(e) ? "Not allowed yet: the Firestore rules that let officers update the player list aren't published." : "Could not save: " + (e.message || e));
+    btn.disabled = false;
+  }
+}
+
 function settingsCard(g) {
   const name = el("input", {type: "text", maxlength: 40, value: g.name});
   const size = el("input", {type: "number", min: 1, max: 40, value: g.size, style: "width:70px"});
@@ -1094,6 +1236,12 @@ function refreshLive() {
 }
 
 // ---------- officer unlock ----------
+function wirePlayers() {
+  let t = null;
+  $("#plText").oninput = () => { clearTimeout(t); t = setTimeout(analysePlayers, 250); };
+  $("#plClose").onclick = $("#plCancel").onclick = () => $("#plDlg").close();
+  $("#plSave").onclick = savePlayers;
+}
 function wireUnlock() {
   $("#modeBtn").onclick = async () => {
     if (localTest) { if (confirm("Leave local test mode? Your test edits are thrown away.")) location.reload(); return; }
@@ -1130,7 +1278,7 @@ stops.push(onSnapshot(ROSTER, snap => {
   if (renamed) LOOT.delete(GID);
   if (!busyInput()) render(); else pending = true;
 }, err => $("#app").replaceChildren(el("div", {class: "msg"}, "Could not load: " + err.message))));
-stops.push(onSnapshot(doc(db, "guild", "roster"), snap => { if (LOCAL) return; G = indexGuild(snap.exists() ? snap.data() : {}); render(); },
+stops.push(onSnapshot(doc(db, "guild", "roster"), snap => { if (LOCAL) return; GRAW = snap.exists() ? snap.data() : {}; G = indexGuild(GRAW); render(); },
   () => { G = indexGuild({}); render(); }));
 stops.push(onSnapshot(collection(db, "raidEvents"), snap => {
   if (LOCAL) return;
@@ -1138,6 +1286,7 @@ stops.push(onSnapshot(collection(db, "raidEvents"), snap => {
 }, () => {}));
 access = officerAccess(app, db);
 wireUnlock();
+wirePlayers();
 access.watch(ok => {
   if (LOCAL) return;
   officer = ok; AUDIT = null; scheduleCard = null; draft = null;
@@ -1154,7 +1303,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--hdr", $("
 //                 audit: [<entries, at as ms>], officer: true, gid: "g1", fakeBot: fields => result})
 window.groupPreview = ({roster, guild = {chars: []}, events = {}, loot = [], audit = [], officer: asOfficer = true, gid, fakeBot} = {}) => {
   LOCAL = true; stops.forEach(f => f()); if (stopBot) stopBot();
-  S = roster; VERSION = 1; G = indexGuild(guild); officer = asOfficer; botSeen = Date.now();
+  S = roster; VERSION = 1; GRAW = guild; G = indexGuild(guild); officer = asOfficer; botSeen = Date.now();
   EVENTS.clear(); for (const [k, v] of Object.entries(events)) EVENTS.set(k, v);
   LOOT.clear();
   const all = loot.map((d, i) => cleanAward(d.id || "p" + i, d)).filter(Boolean).sort((x, y) => y.t - x.t);

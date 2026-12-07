@@ -60,10 +60,17 @@ service cloud.firestore {
     }
 
     // The guild's characters (name, class, level, rank, main of an alt, matched Discord name) for the roster's
-    // Players list. Written only by tools/publish_guild.py with the service account after each guild sync.
+    // Players list. Written by tools/publish_guild.py with the service account after each guild sync, and by officers
+    // from the group dashboard (group.html, "Player list": the guild addon's /hys json, built in the browser, Discord
+    // names kept from the current list), in a batch with its audit entry.
     match /guild/{doc} {
       allow read: if true;
-      allow write: if false;
+      allow create, update: if doc == 'roster' && isOfficer()
+        && request.resource.data.keys().hasOnly(['guild', 'exportedAt', 'matchedAt', 'publishedAt', 'chars'])
+        && request.resource.data.guild is string
+        && request.resource.data.exportedAt is int && request.resource.data.publishedAt is int
+        && request.resource.data.chars is list && request.resource.data.chars.size() > 0;
+      allow delete: if false;
     }
 
     // Discord bot chat settings (bot.html; hysteria-bot README → "Settings panel"). Officers only.
