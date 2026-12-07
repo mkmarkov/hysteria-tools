@@ -118,6 +118,11 @@ body.nobench #bench{display:none}
 .pick{position:relative;display:inline-flex;align-items:center;gap:3px;flex:none;border-radius:4px;cursor:pointer}
 .pick:hover{outline:1px solid var(--accent);outline-offset:1px}
 .pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;border:0;font-size:12px}
+.badge.pend{color:#8fb8ff;border-color:#2f4a7a;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.addname{border-top:1px solid var(--line);padding:6px 10px}
+.addname summary{cursor:pointer}
+.addname .anrow{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center}
+.addname input[type=text],.addname select{flex:1;min-width:0}
 .addpick{width:22px;height:20px;justify-content:center;color:var(--ok);font-weight:700;border:1px solid var(--line);background:var(--panel2)}
 .counts{display:flex;gap:10px;font-size:12px;margin-top:6px;flex-wrap:wrap}
 .counts b{font-weight:700}
@@ -228,6 +233,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   #groups .col.grp.mshow,body[data-mview=all] #groups .col.grp{display:flex}
   body[data-mview^="g:"] #bench,body[data-mview=players] #groups{display:none}
   body[data-mview=players] #bench,body[data-mview=all] #bench{display:flex}
+  #bench .colhead{order:0}#bench .addname{order:1}#benchList{order:2}
   body[data-mview^="g:"] .col.grp,body[data-mview=players] #bench .colbody{max-height:none}
   .col.grp .colbody,.benchzone{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1px 6px;align-content:start}
   .col.grp .colbody>:not(.slot),.benchzone>:not(.slot){grid-column:1/-1}
@@ -286,6 +292,16 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
       <div id="flagInfo" class="small editonly"></div>
     </div>
     <div class="colbody" id="benchList"></div>
+    <div class="addname editonly">
+      <details>
+        <summary class="small" title="For someone who isn't in the guild sync yet. Placed the same way as a character from the list.">Not in the list? Add by name</summary>
+        <div class="anrow"><input type="text" id="anName" maxlength="40" placeholder="Character name" autocomplete="off"></div>
+        <div class="anrow"><select id="anCls"><option value="">Class…</option></select><select id="anSpec"></select></div>
+        <div class="anrow"><select id="anGrp" title="Group"></select>
+          <label class="small"><input type="checkbox" id="anBench"> Bench</label>
+          <button type="button" id="anAdd" class="primary">Add</button></div>
+      </details>
+    </div>
   </section>
   <div id="groups"></div>
 </main>
@@ -328,7 +344,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 import { firebaseConfig } from "./firebase-config.js";
 import { applyOp, describeOp, OpError, CLASSES, SCHEMA, slotName, isCurrentState } from "./ops.js?v=3";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { initializeFirestore, doc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, doc, collection, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { officerAccess } from "./officer.js?v=2";
 import { auditEntry, auditRef } from "./audit.js";
 let access = null; // officer sign-in (startAuth)
@@ -504,6 +520,7 @@ function setOfficer(on) {
   b.classList.toggle("edit", on);
   b.textContent = on ? "✎ Editing · Lock" : "🔒 View only · Officer unlock";
   b.title = on ? "Lock editing on this browser" : "Officers: unlock editing with the officer key";
+  watchPending(on);
   if (S) requestRender();
 }
 function startAuth() {
@@ -565,6 +582,38 @@ function indexGuild(d) {
   return {at: d.exportedAt || null, chars, byName, persons, error: null};
 }
 const gchar = name => G && name ? G.byName.get(name) || null : null;
+// placed by hand, never seen in the guild sync (a name match makes this false by itself)
+const unsynced = s => !!(s.char && G && G.chars.length && !G.byName.has(s.char));
+const NOSYNC_TIP = "Not in the latest guild export: added by hand, left the guild, or renamed";
+
+// Officers' pending Discord links (matching.html -> linkEdits, applied to the guild list at the next sync).
+// Only read while edit is unlocked: {lower case char: Discord name | null}
+let pending = new Map(), stopPending = null;
+function watchPending(on) {
+  if (stopPending) { stopPending(); stopPending = null; }
+  const had = pending.size;
+  pending = new Map();
+  if (on && db && !LOCAL) stopPending = onSnapshot(collection(db, "linkEdits"), snap => {
+    pending = new Map();
+    snap.forEach(d => pending.set(plain(d.id), d.data().discordName ?? null));
+    requestRender();
+  }, () => { pending = new Map(); requestRender(); }); // not allowed / not set up: show nothing
+  else if (had && S) requestRender();
+}
+// the pending Discord name of a guild character when it differs from the synced one: {name|null}, or null
+// ids are the lower case character name, possibly "name-realm"; compare on the plain name
+const plain = n => String(n).split("-")[0].toLowerCase();
+function pendingOf(c) {
+  const k = plain(c.name);
+  if (!pending.has(k)) return null;
+  const name = pending.get(k);
+  return fold(name) === fold(c.discord) ? null : {name};
+}
+const pendingText = p => p.name || "unlinked";
+const pendingBadge = c => {
+  const p = pendingOf(c);
+  return p ? el("span", {class:"badge pend", title:"Linked by an officer — applies at the next sync: " + pendingText(p)}, "pending") : null;
+};
 
 // ---------- lookups ----------
 // where each guild character is placed: name -> {g, s}
@@ -579,7 +628,8 @@ const levelBadge = c => c && c.level && c.level < 60 ? el("span", {class:"lvl", 
 const RANK_CLASS = {"Guild Master":"r-lead", "Officer":"r-lead", "Junior Officer":"r-lead", "Raider":"r-raider", "Trial":"r-trial", "Alt":"r-alt"};
 const rankBadge = c => c && c.rank ? el("span", {class:"rank " + (RANK_CLASS[c.rank] || ""), title:"Guild rank: " + c.rank}, c.rank) : null;
 const charTip = (c, extra) => [c.name, (c.level < 60 ? `Level ${c.level} ` : "") + c.cls, c.rank && "Rank: " + c.rank,
-  c.mainChar && "Alt of " + c.mainChar.name, c.person && "Discord: " + c.person, extra].filter(Boolean).join("\n");
+  c.mainChar && "Alt of " + c.mainChar.name, c.person && "Discord: " + c.person,
+  pendingOf(c) && "Discord (pending): " + pendingText(pendingOf(c)) + " — applies at the next sync", extra].filter(Boolean).join("\n");
 
 // ---------- render ----------
 function requestRender() {
@@ -643,6 +693,21 @@ function renderBench() {
       list.append(el("div", {class:"clshead", style:`color:var(--${cls})`}, classIcon(cls), cls === "Unknown" ? "? Class unknown" : cls, el("span", {class:"small"}, String(rows.length))));
       for (const c of rows) list.append(charRow(c, pl.get(c.name), q));
     }
+    if (q && G.chars.length) {
+      const ns = S.groups.flatMap(g => g.slots.filter(s => unsynced(s) && (!filt.cls || s.cls === filt.cls) && fold(s.char).includes(q)).map(s => ({g, s})));
+      if (ns.length) {
+        shown += ns.length;
+        list.append(el("div", {class:"clshead"}, "Not in guild export", el("span", {class:"small"}, String(ns.length))));
+        for (const {g, s} of ns) {
+          const at = g.name + (s.bench ? " (bench)" : "");
+          list.append(el("div", {class:"ch placed", title:`${s.char}\n${s.cls}\nPlays: ${specLabel(s.spec)}\n${NOSYNC_TIP}\nIn ${at}`},
+            el("span", {class:"role " + roleOf(s.cls, s.spec)}), classIcon(s.cls),
+            el("span", {class:"name", style:`color:var(--${s.cls})`}, s.char),
+            el("span", {class:"badge warn", title:NOSYNC_TIP}, "not in guild"), el("span", {class:"spacer"}),
+            el("span", {class:"badge where", title:"In " + at, style:"max-width:140px"}, at)));
+        }
+      }
+    }
     count = `${G.chars.length} characters · ${shown} shown`;
   } else {
     // a person is listed while they have a character that isn't placed yet; their placed ones show dimmed
@@ -662,6 +727,7 @@ function renderBench() {
     : pview === "discord" && !G.persons.size ? "No characters are matched to Discord names yet." : "Nobody matches these filters."));
   target.replaceChildren(...list.childNodes);
   target.scrollTop = top;
+  fillAnGroups();
   $("#benchCount").textContent = count;
 }
 
@@ -675,6 +741,7 @@ function charRow(c, where, q, inPerson) {
     el("span", {class:"name", style:`color:var(--${c.cls})`}, c.name),
     levelBadge(c),
     inPerson ? (c.rank === "Alt" ? el("span", {class:"badge alt", title: c.mainChar ? "Alt of " + c.mainChar.name : "Alt"}, "alt") : null) : rankBadge(c),
+    pendingBadge(c),
     el("span", {class:"spacer"}),
     where ? el("span", {class:"badge where", title:"In " + at, style: q ? "max-width:140px" : ""}, q ? at : where.g.name) : null,
     el("span", {class:"acts editonly"}, !where ? addPicker(c) : null));
@@ -874,7 +941,7 @@ function renderGroup(g) {
 function renderSlot(g, x, dup) {
   const {s, gc} = x, cls = x.cls;
   const isLeader = g.leader === x.name;
-  const flagged = !!s.old, gone = !!(s.char && G && G.chars.length && !gc);
+  const flagged = !!s.old, gone = unsynced(s);
   // the spec this member plays in this raid; an old-list entry may also change class (the old list could be wrong)
   const classes = flagged ? Object.keys(CLASSES) : [cls];
   const spec = el("select", {title: flagged ? "Change class / spec" : "Change spec for this raid", onchange: e => {
@@ -883,7 +950,7 @@ function renderSlot(g, x, dup) {
         CLASSES[c].map(sp => el("option", {value:c + "|" + sp, selected: c === cls && sp === s.spec},
           c === "Unknown" ? "?" : c === cls ? sp : `${sp} ${c}`)))));
   const note = flagged ? "From the old player list — not linked to a guild character yet"
-    : gone ? "Not in the latest guild export (left the guild or renamed?)" : null;
+    : gone ? NOSYNC_TIP : null;
   const tip = (gc ? charTip(gc) : `${x.name}\n${cls === "Unknown" ? "Class unknown" : cls}`) + `\nPlays: ${specLabel(s.spec)}` + (note ? "\n" + note : "")
     + (dup ? "\nSame Discord member as " + dup.join(", ") : "");
   const row = el("div", {class:"slot" + (isLeader ? " isleader" : "") + (s.bench ? " benched" : "") + (flagged || gone ? " flag" : ""),
@@ -1028,8 +1095,47 @@ $("#addGroupBtn").onclick = async () => {
   if (name != null) op({op:"addGroup", name});
 };
 
+// ---------- add by name (officers): a character that isn't in the guild sync yet ----------
+const an = {name:$("#anName"), cls:$("#anCls"), spec:$("#anSpec"), grp:$("#anGrp"), bench:$("#anBench")};
+let anAuto = ""; // the name last copied from the search box; typing in the name box stops the copying
+for (const c of Object.keys(CLASSES)) if (c !== "Unknown") an.cls.append(el("option", {value:c}, c));
+function fillAnSpec() {
+  an.spec.replaceChildren(el("option", {value:""}, "Spec (default)"), ...(CLASSES[an.cls.value] || []).map(sp => el("option", {value:sp}, sp)));
+}
+an.cls.onchange = fillAnSpec; fillAnSpec();
+function fillAnGroups() {
+  const cur = an.grp.value;
+  an.grp.replaceChildren(el("option", {value:""}, "Group…"), ...S.groups.filter(g => !isHidden(g)).map(g => el("option", {value:g.id, selected: g.id === cur}, g.name)));
+}
+$("#anAdd").onclick = async () => {
+  let char = an.name.value.trim();
+  const cls = an.cls.value;
+  if (!G) { toast("The guild list isn't loaded yet"); return; }
+  if (!/^\p{L}{2,12}$/u.test(char)) { toast("Use the in-game name: letters only, no realm"); an.name.focus(); return; }
+  char = char[0].toUpperCase() + char.slice(1).toLowerCase();
+  if (!cls) { toast("Pick a class"); an.cls.focus(); return; }
+  if (!an.grp.value) { toast("Pick a group (hidden groups aren't listed)"); return; }
+  const known = G.chars.find(c => fold(c.name) === fold(char));
+  if (known) {
+    toast(`${known.name} is in the guild list: add it from there`);
+    $("#search").value = filt.q = known.name;
+    $("#clsFilter").value = filt.cls = "";
+    $("#only60").checked = filt.only60 = false; setPref("only60", "");
+    pview = "chars"; setPref("playersView", pview);
+    renderBench();
+    return;
+  }
+  if (S.groups.some(g => g.slots.some(s => s.char && fold(s.char) === fold(char)))) { toast(`${char} is already placed`); return; }
+  if (await op({op:"assign", gid:an.grp.value, char, cls, spec: an.spec.value || undefined, bench: an.bench.checked})) an.name.value = anAuto = "";
+};
+an.name.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#anAdd").click(); } });
+
 // ---------- filters ----------
-$("#search").oninput = e => { filt.q = e.target.value; renderBench(); };
+$("#search").oninput = e => {
+  filt.q = e.target.value;
+  if (an.name.value === anAuto) an.name.value = anAuto = filt.q.trim().slice(0, 40);
+  renderBench();
+};
 $("#clsFilter").onchange = e => { filt.cls = e.target.value; renderBench(); };
 $("#hidePlaced").onchange = e => { filt.hidePlaced = e.target.checked; renderBench(); };
 $("#only60").checked = filt.only60;
