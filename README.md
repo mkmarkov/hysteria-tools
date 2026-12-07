@@ -91,9 +91,19 @@ matching page and bot settings. Filter by area or officer, search, and download 
   officer's key (`tools/officer_keys.py`), the browser's sign-in and the server time, so entries can't be forged.
   A browser may read only the key document it unlocked with, to show and log that name.
 - Not logged: changes made with the service account (bot, `publish_guild.py`, `migrate_roster.py`, the Firebase console).
+## Loot history
+`loot.html` (public, view only; linked as "Loot history" in the headers) lists the loot council awards recorded by the
+guild addon, newest first and grouped by raid night: item, winner, their answer (the button they picked, e.g. Need or
+Off spec, or an award label such as Free roll), boss and raid group. Filters: search, raid group, boss; click a winner to
+see everything they got; CSV download. Disenchant and Bank awards are hidden unless "Disenchant / bank" is ticked, and
+taken-back awards are never shown. An officer's Hysteria Helper uploads the awards to Firestore `loot/{id}` (the rules
+come with the addon's pull request). Item names aren't uploaded yet, so items show as their id, linked to Wowhead
+Classic. Local test without Firestore: `lootPreview({loot: [...], roster, guild})` in the browser console.
+
 ## Files
 - `docs/index.html` – the app (UI)
 - `docs/schedule.html` – per-group raid days, event picture and Discord channel
+- `docs/loot.html` – the loot history page (awards uploaded from the guild addon)
 - `docs/audit.html`, `docs/audit.js` – the audit log page, and the entries every page writes with its changes
 - `docs/ops.js` – roster rules (assign, move, leaders, specs…); every change runs in a Firestore transaction
 - `docs/firebase-config.js` – Firebase web config (public by design)
