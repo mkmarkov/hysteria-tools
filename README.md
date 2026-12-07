@@ -143,6 +143,8 @@ over. On the live site that key is just a wrong key (it is checked against the p
 - `docs/schedule.html` – per-group raid days, event picture and Discord channel
 - `docs/group.html` – the group dashboard (one raid group: overview, roster, schedule, loot, activity)
 - `docs/loot.html` – the loot history page (awards uploaded from the guild addon)
+- `docs/help.html` – the officer guide (every page's features, how-tos, what's new; "Officer guide" in the
+  Pages menu, `docs/nav.js`). Update it with every feature change: its section, and a dated line under "What's new"
 - `docs/audit.html`, `docs/audit.js` – the audit log page, and the entries every page writes with its changes
 - `docs/ops.js` – roster rules (assign, move, leaders, specs…); every change runs in a Firestore transaction
 - `docs/firebase-config.js` – Firebase web config (public by design)

@@ -5,6 +5,7 @@
     ["schedule.html", "Raid schedule", "Each group's raid days, next raid dates, event pictures and channel"],
     ["group.html", "Group dashboard", "One raid group on one page: roster, schedule, events, loot"],
     ["loot.html", "Loot history", "Who got which item, raid by raid"],
+    ["help.html", "Officer guide", "How every page works, for officers"],
     null,
     ["bot.html", "Bot settings", "Discord bot chat settings (officers)", "pg-off"],
     ["audit.html", "Audit log", "Every change made on the site: who, when, what (officers)", "pg-off"],

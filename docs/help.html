@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hysteria · Officer guide</title>
+<link rel="icon" href="hysteria-logo.png">
+<link rel="stylesheet" href="nav.css?v=3">
+<script src="nav.js?v=3" defer></script>
+<!--
+  The officers' guide to every page of the site. KEEP IT CURRENT: whenever a feature is added, changed or removed on
+  any page, update its section here and add a line to "What's new" (newest first, with the date). Write for officers,
+  not developers: what a button does and when to use it, not how it is stored. Never put member names, Discord IDs,
+  keys or the matching page's link here (this page is public).
+-->
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2b303b; --text:#e6e6e6; --muted:#8b93a3;
+  --gold:#e8c46a; --danger:#e5605b; --ok:#5fbf77; --warn:#ffb35c; --accent:#6aa6ff;
+  --tank:#7aa7ff; --heal:#6fd38a; --dps:#ef7b6b;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:#8fb8ff}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
+h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
+.spacer{flex:1}
+.small{font-size:12px;color:var(--muted)}
+header a{font-size:13px}
+.wrap{display:grid;grid-template-columns:230px minmax(0,1fr);gap:28px;max-width:1180px;margin:0 auto;padding:22px 18px 60px}
+nav.toc{position:sticky;top:70px;align-self:start;max-height:calc(100vh - 90px);overflow:auto;font-size:13px}
+nav.toc b{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin:14px 0 4px}
+nav.toc a{display:block;padding:3px 8px;border-radius:6px;color:var(--text);text-decoration:none;border-left:2px solid transparent}
+nav.toc a:hover{background:var(--panel2)}
+nav.toc a.on{border-left-color:var(--gold);background:var(--panel)}
+main{min-width:0}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 22px;margin-bottom:20px}
+section > h2{margin:0 0 4px;font-size:20px;color:var(--gold);font-family:Cinzel,serif;letter-spacing:.3px}
+section > .lead{color:var(--muted);margin:0 0 12px}
+h3{font-size:15px;margin:18px 0 6px;color:#fff}
+ul,ol{padding-left:20px;margin:6px 0}
+li{margin:3px 0}
+.hero{background:linear-gradient(135deg,#1b1f29,#14171e);border-color:#3a3322}
+.hero h2{font-size:24px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:12px}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;text-decoration:none;color:var(--text);display:block}
+.card:hover{border-color:#4a5262}
+.card b{display:block;color:#fff;margin-bottom:2px}
+.card span{font-size:13px;color:var(--muted)}
+.ui{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:0 7px;font-size:13px;white-space:nowrap;color:#fff}
+.ui.primary{background:#2a3b5c;border-color:#3d5687}
+.off{display:inline-block;font-size:11px;padding:0 7px;border-radius:999px;border:1px solid #2f6b40;color:var(--ok);vertical-align:2px;margin-left:6px;white-space:nowrap}
+.all{display:inline-block;font-size:11px;padding:0 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);vertical-align:2px;margin-left:6px;white-space:nowrap}
+.tip,.warnbox{border-radius:8px;padding:9px 12px;margin:10px 0;font-size:14px}
+.tip{background:#16202f;border:1px solid #2b4266}
+.warnbox{background:#2a2114;border:1px solid #6b5230;color:#f3d3a6}
+.tip b:first-child,.warnbox b:first-child{margin-right:4px}
+kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:12px}
+code{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:13px}
+.steps{counter-reset:s;list-style:none;padding:0}
+.steps li{counter-increment:s;position:relative;padding-left:34px;margin:8px 0}
+.steps li::before{content:counter(s);position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:50%;background:#2a3b5c;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+.st{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.news li{margin:6px 0}
+.news .d{color:var(--muted);font-size:12px;margin-right:6px}
+@media (max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}nav.toc{position:static;max-height:none;border:1px solid var(--line);border-radius:12px;padding:6px 10px;background:var(--panel)}
+  nav.toc .grp{display:flex;flex-wrap:wrap;gap:2px}nav.toc b{width:100%}section{padding:14px 15px}}
+</style>
+</head>
+<body>
+<header>
+  <img class="logo" src="hysteria-logo.png" alt="Hysteria">
+  <h1>Hysteria · Officer guide</h1>
+  <span class="small">Updated 7 Dec 2026</span>
+</header>
+
+<div class="wrap">
+<nav class="toc" id="toc">
+  <b>Start</b>
+  <div class="grp">
+    <a href="#welcome">Welcome</a>
+    <a href="#news">What's new</a>
+    <a href="#unlock">Unlocking as an officer</a>
+  </div>
+  <b>Pages</b>
+  <div class="grp">
+    <a href="#roster">Raid roster</a>
+    <a href="#group">Group dashboard</a>
+    <a href="#schedule">Raid schedule &amp; events</a>
+    <a href="#signups">Sign-ups &amp; reminders</a>
+    <a href="#players">Player list &amp; Discord names</a>
+    <a href="#matching">Discord matching</a>
+    <a href="#loot">Loot history</a>
+    <a href="#audit">Audit log</a>
+    <a href="#bot">Bot settings</a>
+  </div>
+  <b>How do I…</b>
+  <div class="grp">
+    <a href="#week">Run a raid week</a>
+    <a href="#newmember">Add a new member</a>
+    <a href="#fixmatch">Fix a wrong Discord name</a>
+    <a href="#mistake">Undo a mistake</a>
+    <a href="#faq">Questions &amp; problems</a>
+  </div>
+</nav>
+
+<main>
+
+<section class="hero" id="welcome">
+  <h2>Welcome, officer</h2>
+  <p class="lead">This site runs Hysteria's raids: who is in which group, when each group raids, the Discord events and
+    sign-ups, and who got which item. Everyone in the guild can look at it. Once you unlock it as an officer, you can
+    change it, and your changes show up on everyone's screen right away.</p>
+  <div class="cards">
+    <a class="card" href="#roster"><b>Raid roster</b><span>Build the groups: drag characters in, set raid leaders, bench, specs.</span></a>
+    <a class="card" href="#group"><b>Group dashboard</b><span>One group on one page: roster, schedule, events, loot, recent changes.</span></a>
+    <a class="card" href="#schedule"><b>Raid schedule</b><span>Raid days and times, event pictures, and posting the Raid-Helper events.</span></a>
+    <a class="card" href="#signups"><b>Sign-ups &amp; reminders</b><span>See who signed up, and remind the people who didn't.</span></a>
+    <a class="card" href="#players"><b>Player list</b><span>Bring the guild list up to date from the in-game addon, and sync Discord names.</span></a>
+    <a class="card" href="#matching"><b>Discord matching</b><span>Which character belongs to which Discord member. Fix it where it's wrong.</span></a>
+    <a class="card" href="#loot"><b>Loot history</b><span>Every loot council award, raid by raid.</span></a>
+    <a class="card" href="#audit"><b>Audit log</b><span>Every change anyone made on the site: who, when and what.</span></a>
+  </div>
+  <p class="small" style="margin-top:14px">Labels used in this guide: <span class="off">officers</span> needs an officer
+    unlock; <span class="all">everyone</span> anyone with the link can see it.</p>
+</section>
+
+<section id="news">
+  <h2>What's new</h2>
+  <p class="lead">The latest changes, newest first.</p>
+  <ul class="news">
+    <li><span class="d">7 Dec 2026</span>This guide (<span class="ui">Pages</span> → <i>Officer guide</i>).</li>
+    <li><span class="d">7 Dec 2026</span>One <span class="ui">Pages ▾</span> menu at the top of every page to get to any other page.
+      Officer pages show in it once you've unlocked.</li>
+    <li><span class="d">7 Dec 2026</span>The <a href="#matching">Discord matching</a> page has the <span class="ui">⟳ Player list</span> button too.</li>
+    <li><span class="d">7 Dec 2026</span><a href="#players">Update the player list</a> by pasting the guild addon's export, and
+      <span class="ui">⟳ Sync Discord names</span> asks the bot to match everyone to Discord. You no longer have to wait for the site admin to do it.</li>
+    <li><span class="d">Dec 2026</span>The <a href="#group">Group dashboard</a>: everything about one raid group on one page.</li>
+    <li><span class="d">Dec 2026</span><a href="#signups">Sign-ups and reminders</a> for posted events, and picture uploads on the schedule.</li>
+  </ul>
+</section>
+
+<section id="unlock">
+  <h2>Unlocking as an officer</h2>
+  <p class="lead">Without unlocking, every page is view only. Each officer has their own personal officer key.</p>
+  <ol class="steps">
+    <li>Click <span class="ui">🔒 View only · Officer unlock</span> at the top of the <a href="./">Raid roster</a>, or
+      <span class="ui">Officer unlock</span> on the Group dashboard.</li>
+    <li>Paste your officer key and press <span class="ui primary">Unlock</span>. The button turns green: editing is on.</li>
+    <li>That browser stays unlocked on every page of the site until you press <span class="ui">Lock</span>. The Schedule,
+      Matching, Audit log and Bot settings pages use the same unlock.</li>
+  </ol>
+  <div class="warnbox"><b>Keep your key to yourself.</b> Everything you change is logged under your name in the
+    <a href="#audit">Audit log</a>. If a key leaks, or an officer steps down, ask the site admin to revoke it: that locks
+    every browser that used it. On a shared or public computer, press Lock when you're done.</div>
+  <p>Don't have a key yet? Ask the site admin for one.</p>
+</section>
+
+<section id="roster">
+  <h2>Raid roster <span class="all">everyone</span></h2>
+  <p class="lead">The main page (<a href="./">Raid roster</a>): all the raid groups side by side, plus the guild's
+    characters to pick from.</p>
+  <h3>Looking around <span class="all">everyone</span></h3>
+  <ul>
+    <li>Each group shows its raid and bench, tanks / healers / DPS, classes, and how many fit (for example <i>21/40</i>).</li>
+    <li>The buff and debuff row shows what the raid covers and what's missing. Hover an icon to see the spell and who brings it.
+      The bench isn't counted.</li>
+    <li><span class="ui">Players</span> opens the list of guild characters, with two views: <b>Guild characters</b> (every
+      character by class and rank) and <b>Discord names</b> (each Discord member with all their characters, alts included).
+      Search by character or Discord name, filter by class, and tick <i>Level 60 only</i> or <i>Hide placed</i> (hides
+      characters already in a group).</li>
+    <li><b>Show:</b> hides or shows groups, only on your screen. On a phone, the menu at the top does the same.</li>
+    <li><span class="ui">⧉</span> <i>Copy roster as text</i> copies a group ready to paste into Discord.</li>
+  </ul>
+  <h3>Building groups <span class="off">officers</span></h3>
+  <ul>
+    <li><b>Add:</b> drag a character from the Players list into a group's raid or bench, or use its <span class="ui">+</span> button.
+      A character already in another group is moved, not copied.</li>
+    <li><b>Swap:</b> drop a character onto a group member, or drag one member onto another. If the character is already in a
+      group, the two trade places.</li>
+    <li><b>Raid or bench:</b> <i>Move to bench / rotation</i> and <i>Move into the raid</i> on each member.</li>
+    <li><b>Raid leader:</b> the crown button (<i>Make raid leader</i>; press again to unset). A leader who leaves their group stops leading it.</li>
+    <li><b>Spec:</b> pick it in the member's spec dropdown (<i>Change spec for this raid</i>). This decides whether they count as tank, healer or DPS,
+      and which buffs they bring.</li>
+    <li><b>Someone not in the guild yet:</b> add them by character name. They're placed like any other character.</li>
+    <li><b>Groups:</b> <span class="ui">+ New group</span>, and on each group ✎ <i>Rename / size</i> (raid size 1–40) and
+      🗑 <i>Delete group</i>.</li>
+    <li><b>Old names</b> (marked "From the old player list"): link them to the right guild character with 🔗, or drop the
+      character onto them.</li>
+    <li><b>"not in guild"</b>: the character wasn't in the latest guild export. It stays in the group until you remove it.</li>
+  </ul>
+  <div class="tip"><b>Tip:</b> the <a href="#group">Group dashboard</a> does all of this for one group, with a searchable list
+    of characters to add. It's easier on a phone.</div>
+</section>
+
+<section id="group">
+  <h2>Group dashboard <span class="all">everyone</span></h2>
+  <p class="lead">One raid group on one page (<a href="group.html">Group dashboard</a>). Pick the group at the top. The
+    links under the header jump to each section. On a wide screen it's two columns: overview and schedule, then roster
+    and loot.</p>
+  <table>
+    <tr><th>Section</th><th>What you see</th><th>What officers can do</th></tr>
+    <tr><td><b>Overview</b></td><td>Raid size, bench, roles, classes, raid leader, the next raids and their Discord events, missing buffs.</td><td>(view only)</td></tr>
+    <tr><td><b>Roster</b></td><td>Members by role, and the bench.</td><td>Change spec, set the leader, move between raid and bench or to another group,
+      remove; add guild characters (search, "Level 60 only"); rename, raid size, clear; copy as text; <span class="ui">⟳ Player list</span>.</td></tr>
+    <tr><td><b>Schedule</b></td><td>Raid days, start time, event details, pictures, the next raid dates.</td><td>Edit them; create or delete each
+      date's Discord event; <a href="#signups">sign-ups and reminders</a>.</td></tr>
+    <tr><td><b>Loot</b></td><td>This group's loot awards, and the items per player.</td><td>(view only)</td></tr>
+    <tr><td><b>Activity</b> <span class="off">officers</span></td><td colspan="2">The group's recent changes from the audit log: who did what, and when.</td></tr>
+  </table>
+  <p>The <span class="ui">Bot online</span> / <span class="ui">Bot offline</span> pill shows whether the Discord bot is running.
+    Anything you ask of it while it's offline waits until it's back.</p>
+</section>
+
+<section id="schedule">
+  <h2>Raid schedule &amp; Discord events <span class="all">everyone</span></h2>
+  <p class="lead">On the <a href="schedule.html">Raid schedule</a> (every group) or in a Group dashboard's Schedule section
+    (one group). Raid lockouts reset on <b>Wednesday</b>. The page lists each group's raid dates for this lockout and the
+    next two.</p>
+  <h3>Set up a group's schedule <span class="off">officers</span></h3>
+  <ul>
+    <li><b>Raid days</b> (at most 3 per lockout) and the <b>start time</b>, as Raid-Helper reads it.</li>
+    <li><b>Event title</b> and an optional <b>description</b>.</li>
+    <li><b>Discord channel ID:</b> where the group's events go. In Discord, right-click the channel → <i>Copy Channel ID</i>
+      (turn on Developer Mode in Discord's settings first).</li>
+    <li><b>Pictures:</b> up to 5. Click one to use it for the events. <span class="ui">Upload</span> takes a picture from your
+      computer; it's shrunk and published on this website, and the slot gets its link in about a minute.</li>
+    <li>Press <span class="ui primary">Save</span> (or <span class="ui">Discard</span>). Events always use the <i>saved</i> schedule.</li>
+  </ul>
+  <h3>Post the events <span class="off">officers</span></h3>
+  <ul>
+    <li><span class="ui">Create event</span> on a raid date: the bot posts the Raid-Helper event in the group's channel within a
+      few seconds, and the date shows <b>✓ Posted</b>. Each group gets one event per date.</li>
+    <li><span class="ui">Delete</span> removes the event from Discord, so you can post that date again (after changing the time, say).</li>
+    <li>It needs a saved start time and a Discord channel first. The page tells you if one is missing.</li>
+  </ul>
+</section>
+
+<section id="signups">
+  <h2>Sign-ups &amp; reminders <span class="off">officers</span></h2>
+  <p class="lead">Every posted event has a <span class="ui">Sign-ups</span> button. The bot reads the Raid-Helper sign-ups and
+    matches them to the group's characters through their Discord names.</p>
+  <ul>
+    <li>You see who <b>signed up</b>, who is <b>tentative</b> or <b>absent</b>, and who <b>hasn't signed up</b>. You also see
+      who signed up but isn't in this group.</li>
+    <li><span class="ui">↻ Check again</span> refreshes the list.</li>
+    <li><b>Remind them:</b> the people who haven't signed up are already ticked; change the selection if you need to. Edit
+      the prepared message, then choose how to send it:
+      <ul>
+        <li><b>Direct message to each</b>, or</li>
+        <li><b>One message in the group's channel, mentioning them</b>.</li>
+      </ul></li>
+    <li>The bot only messages members of that group. A character with no Discord name can't be messaged:
+      <a href="#fixmatch">link it</a> first.</li>
+  </ul>
+</section>
+
+<section id="players">
+  <h2>Player list &amp; Discord names <span class="off">officers</span></h2>
+  <p class="lead">The characters you pick from come from the guild's in-game roster, not from a hand-kept list. When people
+    join, leave, level up or change rank, bring the list up to date. Find the <span class="ui">⟳ Player list</span> button in
+    the Group dashboard's Roster section, or in the Discord matching page's header.</p>
+  <h3>Update the list from the game</h3>
+  <ol class="steps">
+    <li>In game, with the Hysteria guild addon: tick <i>Show offline members</i> in the guild window, then type
+      <code>/hys export</code> and wait for <i>"saved … members"</i>.</li>
+    <li>Type <code>/hys json</code>. Click the text, press <kbd>Ctrl</kbd>+<kbd>A</kbd>, then <kbd>Ctrl</kbd>+<kbd>C</kbd>.</li>
+    <li>On the site, click <span class="ui">⟳ Player list</span> and paste the text into the box.</li>
+    <li>Read the summary: new characters, those no longer in the guild, level and rank changes, and how each alt's main was
+      found. Yellow notes are warnings worth a look (for example, an export missing offline members).</li>
+    <li>Press <span class="ui primary">Save player list</span>.</li>
+  </ol>
+  <div class="tip"><b>Good to know:</b> only each character's name, class, level, rank and an alt's main are saved. Notes never
+    leave your browser. An alt's main comes from its officer note ("Alt of …" or just the main's name), then its public note.
+    Characters who left the guild stay in their raid group until you remove them.</div>
+  <h3>Sync Discord names</h3>
+  <p>In the same window, <span class="ui">⟳ Sync Discord names</span> asks the bot to match every character on the list to a
+    Discord member. It uses the checked matches, the <i>(Charname)</i> nickname rule for new characters, and officers' links
+    from the matching page. It also refreshes the <a href="#matching">Discord matching</a> page. Save a new player list
+    <i>before</i> syncing. It takes a few seconds while the bot is online; if the bot is offline, it runs once the bot is back.</p>
+</section>
+
+<section id="matching">
+  <h2>Discord matching <span class="off">officers</span></h2>
+  <p class="lead">Which guild character belongs to which Discord member. This page is opened with its private link (ask
+    another officer). Once you've opened it, the <span class="ui">Pages</span> menu lists <i>Discord matching</i> on
+    that browser. Unlock on the roster first to make changes.</p>
+  <table>
+    <tr><th>Status</th><th>Meaning</th></tr>
+    <tr><td><span class="st" style="background:var(--ok)"></span><b>Matched</b></td><td>The Discord nickname shows the character.</td></tr>
+    <tr><td><span class="st" style="background:var(--accent)"></span><b>Identified</b></td><td>We know who owns it, but their nickname doesn't show it yet.</td></tr>
+    <tr><td><span class="st" style="background:var(--warn)"></span><b>Needs review</b></td><td>A low-confidence or conflicting match: please check it.</td></tr>
+    <tr><td><span class="st" style="background:var(--danger)"></span><b>Not matched</b></td><td>No Discord member found.</td></tr>
+  </table>
+  <ul>
+    <li>Filter by status or class, search, and <span class="ui">Copy shown</span> to copy the listed names.</li>
+    <li><b>🔗 Link to a Discord name:</b> pick the right member. <b>Not linked</b> stops the automatic matching for that
+      character. <b>Remove officer link</b> lets the automatic matching decide again.</li>
+    <li><b>Discord, no character:</b> Discord members without a character. Click a name to link a character to them.</li>
+    <li>Your links show as <i>pending</i> until the next Discord sync. Run <span class="ui">⟳ Sync Discord names</span> from the
+      <span class="ui">⟳ Player list</span> button (also in this page's header) to apply them now.</li>
+  </ul>
+</section>
+
+<section id="loot">
+  <h2>Loot history <span class="all">everyone</span></h2>
+  <p class="lead">Every loot council award recorded by the guild addon (<a href="loot.html">Loot history</a>), newest first and
+    grouped by raid night.</p>
+  <ul>
+    <li>Each award shows the item, the winner, their answer (Need, Off spec, Free roll…), the boss and the raid group. Hover an
+      item for its Wowhead tooltip.</li>
+    <li>Filter by search, raid group or boss. Click a winner to see everything they got.</li>
+    <li>Disenchant and bank awards are hidden unless you tick <i>Disenchant / bank</i>. Taken-back awards never show.</li>
+    <li>Download what's shown as a CSV file.</li>
+    <li>Awards appear once an officer's addon uploads them after the raid.</li>
+  </ul>
+</section>
+
+<section id="audit">
+  <h2>Audit log <span class="off">officers</span></h2>
+  <p class="lead">Every change made on the site, newest first: when, which officer, and what. For example, <i>"Swapped A
+    (Priest) in one group with B (Mage) in another"</i>. In the <span class="ui">Pages</span> menu once you've unlocked.</p>
+  <ul>
+    <li>It covers roster changes, schedules, event, reminder and picture requests, player-list updates and Discord syncs,
+      Discord links, and bot settings.</li>
+    <li>Filter by area or officer, search, and download as CSV.</li>
+    <li>Nobody can edit or delete entries, and each one is checked against the officer's key, so the names are real.</li>
+    <li>Each Group dashboard shows that group's part of the log under <b>Activity</b>.</li>
+  </ul>
+</section>
+
+<section id="bot">
+  <h2>Bot settings <span class="off">officers</span></h2>
+  <p class="lead">The Discord bot's chat behaviour (<span class="ui">Pages</span> → <i>Bot settings</i>, once unlocked). Changes reach
+    the bot within about 15 seconds. Each setting shows the bot's default and whether you changed it.</p>
+  <ul>
+    <li><b>Chat replies:</b> on or paused.</li>
+    <li><b>Chat channels:</b> where the bot may chat.</li>
+    <li><b>Message history, recent replies, flopped replies, cooldown:</b> how much it reads and remembers, and how often it may reply.</li>
+    <li><b>Max replies per 10 min:</b> a cost ceiling. You can lower it here, but not raise it above the bot's own limit.</li>
+    <li><b>Model, reasoning effort, temperature:</b> advanced. Leave them on the default unless you know why.</li>
+  </ul>
+</section>
+
+<section id="week">
+  <h2>How do I run a raid week?</h2>
+  <ol class="steps">
+    <li><b>Groups:</b> check each group on the <a href="./">Raid roster</a> or its <a href="group.html">Group dashboard</a>:
+      enough tanks and healers, missing buffs, the bench, the raid leader.</li>
+    <li><b>Events:</b> after the Wednesday reset, open the <a href="schedule.html">Raid schedule</a> and press
+      <span class="ui">Create event</span> on each raid date.</li>
+    <li><b>Sign-ups:</b> a day or two before the raid, open <span class="ui">Sign-ups</span> on the event and send a reminder to
+      those who haven't signed up.</li>
+    <li><b>Raid night:</b> adjust the roster for who actually came: swap in from the bench, change specs.</li>
+    <li><b>After the raid:</b> the loot shows up in <a href="loot.html">Loot history</a> once the addon uploads it.</li>
+  </ol>
+</section>
+
+<section id="newmember">
+  <h2>How do I add a new member to a group?</h2>
+  <ol class="steps">
+    <li>If they're in the guild but not on the site yet: in game, run <code>/hys export</code> and <code>/hys json</code>, then
+      <a href="#players">update the player list</a>.</li>
+    <li>Press <span class="ui">⟳ Sync Discord names</span> in the same window, so the bot can find them for sign-ups and reminders.</li>
+    <li>Add them to the group from the Players list (roster) or the Roster section's search (dashboard).</li>
+  </ol>
+  <p class="small">In a hurry? You can add someone by character name before they're on the list. They're matched up later.</p>
+</section>
+
+<section id="fixmatch">
+  <h2>How do I fix a wrong or missing Discord name?</h2>
+  <ol class="steps">
+    <li>Open the <a href="#matching">Discord matching</a> page and find the character (search or the status filter).</li>
+    <li>Press 🔗, pick the right Discord member, or choose <b>Not linked</b> if they shouldn't have one.</li>
+    <li>Run <span class="ui">⟳ Player list</span> → <span class="ui">⟳ Sync Discord names</span> to apply it now, or wait for the next sync.</li>
+  </ol>
+  <p class="small">The best long-term fix is for the player to set their Discord nickname to include their character, for
+    example <i>Name (Charname)</i>. New characters are matched that way automatically.</p>
+</section>
+
+<section id="mistake">
+  <h2>How do I undo a mistake?</h2>
+  <p>There's no undo button. Most changes are easy to redo by hand: put the character back, or set the spec or schedule
+    again. Check the <a href="#audit">Audit log</a> to see exactly what changed. For something bigger, like a deleted group
+    or a cleared roster, ask the site admin: the roster keeps its last 50 versions and can be restored.</p>
+  <p>A wrong Discord event: <span class="ui">Delete</span> it on the schedule, then <span class="ui">Create event</span> again.</p>
+</section>
+
+<section id="faq">
+  <h2>Questions &amp; problems</h2>
+  <h3>"Not allowed" when I save</h3>
+  <p>Your browser isn't unlocked, or your key was revoked. Unlock again on the roster. If it still fails, ask the site admin.</p>
+  <h3>I pressed a button and it says "Waiting for the bot" or "Queued · the bot is offline"</h3>
+  <p>The Discord bot runs on the site admin's PC. Your request is saved and runs as soon as the bot is back. You don't need to
+    press the button again.</p>
+  <h3>Someone's character shows "Class unknown" or "not in guild"</h3>
+  <p>The site only knows what the last guild export said. <a href="#players">Update the player list</a>.</p>
+  <h3>Do other people see my changes?</h3>
+  <p>Yes, immediately, on every open page. Hiding groups and opening the Players list are the only things that affect just your screen.</p>
+  <h3>Can I use it on my phone?</h3>
+  <p>Yes. On a small screen the roster has a menu at the top for choosing groups and actions. The Group dashboard works best on a phone.</p>
+  <h3>Something's missing from this guide</h3>
+  <p>Tell the site admin. This page is updated together with the site.</p>
+</section>
+
+</main>
+</div>
+
+<script>
+// highlight the section being read in the table of contents
+const links = [...document.querySelectorAll("#toc a")], sections = [...document.querySelectorAll("main section")];
+const seen = new Set();
+const obs = new IntersectionObserver(es => {
+  for (const e of es) e.isIntersecting ? seen.add(e.target.id) : seen.delete(e.target.id);
+  const first = sections.find(s => seen.has(s.id));
+  links.forEach(a => a.classList.toggle("on", !!first && a.getAttribute("href") === "#" + first.id));
+}, {rootMargin: "-70px 0px -55% 0px"});
+sections.forEach(s => obs.observe(s));
+</script>
+</body>
+</html>
