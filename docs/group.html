@@ -807,8 +807,11 @@ function analysePlayers() {
   if (!plan.errors.length) { plPlan = plan; $("#plSave").disabled = false; }
 }
 async function savePlayers() {
-  const plan = plPlan;
-  if (!plan || !officer) return;
+  if (!plPlan || !officer) return;
+  // build again from the list as it is now, so Discord names a sync wrote while the dialog was open are kept
+  let plan;
+  try { plan = buildPlayers(parseExport($("#plText").value), GRAW || {}); } catch (e) { toast(e.message); return; }
+  if (plan.errors.length) { analysePlayers(); return; }
   const r = plan.rep;
   const text = `Updated the player list from the guild export: ${plan.doc.chars.length} characters (${r.joined.length} new, ${r.left.length} gone)`;
   if (LOCAL) {
