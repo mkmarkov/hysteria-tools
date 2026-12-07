@@ -101,8 +101,8 @@ come with the addon's pull request). Items link to Wowhead Classic and show thei
 its quality colour when the award carries `name` and `q` (requested from the addon; older awards show the item id). Local test without Firestore: `lootPreview({loot: [...], roster, guild})` in the browser console.
 
 ## Group dashboard
-`group.html?g=<group id>` shows one raid group on one scrolling page (pick the group at the top; links under
-the header jump to each section):
+`group.html?g=<group id>` shows one raid group on one page (pick the group at the top; links under the header
+jump to each section). On wide screens overview and roster are on the left, schedule, loot and activity on the right:
 - **Overview**: raid size, bench, tanks / healers / DPS, classes, raid leader, the next raids and their Discord events,
   buffs and debuffs covered or missing.
 - **Roster**: members by role and bench; officers change spec, set the leader, move between raid and bench or to another
