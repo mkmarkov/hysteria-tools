@@ -100,9 +100,28 @@ taken-back awards are never shown. An officer's Hysteria Helper uploads the awar
 come with the addon's pull request). Items link to Wowhead Classic and show their name in
 its quality colour when the award carries `name` and `q` (requested from the addon; older awards show the item id). Local test without Firestore: `lootPreview({loot: [...], roster, guild})` in the browser console.
 
+## Group dashboard
+`group.html?g=<group id>` shows one raid group on one page (pick the group at the top), with tabs:
+- **Overview**: raid size, bench, tanks / healers / DPS, classes, raid leader, the next raids and their Discord events,
+  latest loot, buffs and debuffs covered or missing.
+- **Roster**: members by role and bench; officers change spec, set the leader, move between raid and bench or to another
+  group, remove; add guild characters (one already in another group is moved); rename, raid size, clear; copy as text.
+- **Schedule**: raid days, start time, event title / channel / description, pictures; create or delete the Raid-Helper
+  event per date and check sign-ups / send reminders (through the bot).
+- **Loot**: the group's awards from the guild addon (view only) and items per player.
+- **Activity** (officers): the group's entries in the audit log.
+
+Officers unlock on the page itself. It saves exactly what the roster and schedule pages save (same roster
+transaction, backup and audit entry; same bot requests), so it needs no new Firestore rules. Its roster, schedule
+and loot code are copies of the code in `index.html`, `schedule.html` and `loot.html`, which are unchanged and
+don't link to it yet; a later step can move the shared parts into one module. Local test without Firestore:
+`groupPreview({roster, guild, events, loot, audit, officer: true, gid, tab})` in the browser console (edits stay
+on the page; nothing is sent to the bot).
+
 ## Files
 - `docs/index.html` – the app (UI)
 - `docs/schedule.html` – per-group raid days, event picture and Discord channel
+- `docs/group.html` – the group dashboard (one raid group: overview, roster, schedule, loot, activity)
 - `docs/loot.html` – the loot history page (awards uploaded from the guild addon)
 - `docs/audit.html`, `docs/audit.js` – the audit log page, and the entries every page writes with its changes
 - `docs/ops.js` – roster rules (assign, move, leaders, specs…); every change runs in a Firestore transaction
