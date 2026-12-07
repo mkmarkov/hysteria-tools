@@ -83,8 +83,24 @@ body.nobench #bench{display:none}
 .person .pname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ch.sub{margin-left:12px}
 .viewtabs .chipbtn{flex:1}
-#guildInfo,#flagInfo{margin-top:6px}
 #flagInfo{color:#ffb35c}
+/* Players title row: guild-list info popover + add-by-name button */
+.hdrrow{position:relative}
+#bench .hdrrow #benchCount{flex:0 1 auto}
+.hicon{flex:none;width:24px;height:24px;padding:0;display:inline-flex;align-items:center;justify-content:center;line-height:1;font-size:16px;color:var(--accent);border-color:#3d5687}
+.hicon:hover{color:var(--accent);border-color:var(--accent)}
+.hicon.on{background:#2a3b5c;border-color:var(--accent)}
+.hicon.round{border-radius:50%;font:italic 700 14px/1 Georgia,serif;color:var(--muted);border-color:var(--line)}
+.hicon.round.warn{color:#ffb35c;border-color:#6b4a23}
+.ro .hicon.round.warn{color:var(--muted);border-color:var(--line)}
+.hicon[hidden]{display:none}
+.infopop{display:none;position:absolute;left:0;right:0;top:100%;padding-top:6px;z-index:40}
+.infopop.open,#infoBtn:focus-visible+.infopop{display:block}
+@media (hover:hover){.infowrap:hover .infopop{display:block}}
+@media (min-width:2800px){.hicon{width:26px;height:26px}.infobox{font-size:16px}}
+.infobox{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+.infobox>div:empty{display:none}
+.infobox>div+div{margin-top:6px}
 .slot.flag .name{font-style:italic}
 .slot.flag{border-color:#6b4a23;border-style:dashed}
 .slot.linkdrop{outline:2px solid var(--gold);outline-offset:-2px}
@@ -289,8 +305,10 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 <main id="main">
   <section class="col" id="bench" data-drop="bench">
     <div class="colhead">
-      <div class="row"><span class="ttl">Players</span><span id="benchCount" class="small"></span></div>
-      <div class="filters editonly"><button type="button" id="anToggle" class="chipbtn" aria-expanded="false" title="For someone who isn't in the guild sync yet. Placed the same way as a character from the list.">+ Add by name</button></div>
+      <div class="row hdrrow"><span class="ttl">Players</span><span id="benchCount" class="small"></span><span class="spacer"></span>
+        <span class="infowrap"><button type="button" id="infoBtn" class="hicon round" aria-label="Guild list info" aria-expanded="false" aria-controls="infoPop" hidden>i</button>
+          <div class="infopop" id="infoPop" role="tooltip"><div class="infobox"><div id="guildInfo" class="small"></div><div id="flagInfo" class="small editonly"></div></div></div></span>
+        <button type="button" id="anToggle" class="hicon editonly" aria-expanded="false" aria-label="Add by name" title="Add by name: for someone who isn't in the guild sync yet. Placed the same way as a character from the list.">+</button></div>
       <div class="filters viewtabs">
         <button class="chipbtn" data-view="chars" title="Every in-game character with its guild rank">Guild characters</button>
         <button class="chipbtn" data-view="discord" title="Discord members with all their characters (alts included). Characters not matched to a Discord name are only in Guild characters.">Discord names</button>
@@ -304,8 +322,6 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
         <span class="spacer"></span>
         <label class="small"><input type="checkbox" id="hidePlaced" checked> Hide placed</label>
       </div>
-      <div id="guildInfo" class="small"></div>
-      <div id="flagInfo" class="small editonly"></div>
     </div>
     <div class="addname editonly" id="addName">
       <div class="anrow"><input type="text" id="anName" maxlength="40" placeholder="Character name" autocomplete="off"><button type="button" id="anClose" class="icon" title="Close">✕</button></div>
@@ -692,6 +708,9 @@ function renderBench() {
     : G.at ? "Guild list from the sync on " + new Date(G.at).toLocaleDateString(undefined, {day:"numeric", month:"short", year:"numeric"}) : "";
   const flagged = S.groups.reduce((n, g) => n + g.slots.filter(s => s.old).length, 0);
   $("#flagInfo").textContent = flagged ? `⚠ ${flagged} group member${flagged > 1 ? "s" : ""} from the old list still need linking: click 🔗 on them, or drop a character on them.` : "";
+  const ib = $("#infoBtn"); // the info lives in a popover; the icon is orange while there is something to link
+  ib.hidden = !$("#guildInfo").textContent && !flagged; ib.classList.toggle("warn", !!flagged);
+  if (ib.hidden) setInfoOpen(false);
   const pl = placement(), q = fold(filt.q.trim());
   const passes = c => (!filt.cls || c.cls === filt.cls) && (!filt.only60 || c.level >= 60);
   let shown = 0, count = "";
@@ -741,7 +760,7 @@ function renderBench() {
   target.replaceChildren(...list.childNodes);
   target.scrollTop = top;
   fillAnGroups();
-  $("#benchCount").textContent = count;
+  $("#benchCount").textContent = count ? `${shown} of ${count.split(" ")[0]}` : ""; $("#benchCount").title = count; // short text, full wording on hover
 }
 
 function charRow(c, where, q, inPerson) {
@@ -1126,6 +1145,12 @@ function toggleAddName(open) {
   $("#anToggle").classList.toggle("on", open);
   if (open) { if (S) fillAnGroups(); an.name.focus(); }
 }
+function setInfoOpen(open) {
+  $("#infoPop").classList.toggle("open", open); $("#infoBtn").setAttribute("aria-expanded", open);
+}
+$("#infoBtn").onclick = () => setInfoOpen(!$("#infoPop").classList.contains("open"));
+document.addEventListener("pointerdown", e => { if (!e.target.closest(".infowrap")) setInfoOpen(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { setInfoOpen(false); $("#infoBtn").blur(); } });
 $("#anToggle").onclick = () => toggleAddName();
 $("#anClose").onclick = () => toggleAddName(false);
 $("#anAdd").onclick = async () => {
