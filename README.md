@@ -97,8 +97,8 @@ guild addon, newest first and grouped by raid night: item, winner, their answer 
 Off spec, or an award label such as Free roll), boss and raid group. Filters: search, raid group, boss; click a winner to
 see everything they got; CSV download. Disenchant and Bank awards are hidden unless "Disenchant / bank" is ticked, and
 taken-back awards are never shown. An officer's Hysteria Helper uploads the awards to Firestore `loot/{id}` (the rules
-come with the addon's pull request). Item names aren't uploaded yet, so items show as their id, linked to Wowhead
-Classic. Local test without Firestore: `lootPreview({loot: [...], roster, guild})` in the browser console.
+come with the addon's pull request). Items link to Wowhead Classic and show their name in
+its quality colour when the award carries `name` and `q` (requested from the addon; older awards show the item id). Local test without Firestore: `lootPreview({loot: [...], roster, guild})` in the browser console.
 
 ## Files
 - `docs/index.html` – the app (UI)

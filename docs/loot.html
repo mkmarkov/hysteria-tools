@@ -38,7 +38,7 @@ main{max-width:1040px;margin:0 auto;padding:16px}
 .e:last-child{border-bottom:none}
 .e .t{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .e .item{overflow-wrap:anywhere}
-.e .item a{color:#a335ee;text-decoration:none}
+.e .item a{color:#8fb8ff;text-decoration:none}
 .e .item a:hover{text-decoration:underline}
 .e .rep{display:block;font-size:12px;color:var(--muted)}
 .e .win{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
@@ -95,9 +95,11 @@ const PAGE = 400;
 // Award reasons for items nobody wears (the winner is the disenchanter or the bank character): hidden unless asked for.
 const OTHER_REASONS = new Set(["disenchant", "bank"]);
 // `response` is the text of the button the winner picked (each session has its own buttons; rcode is only its position,
-// 1 = the first button). Where an item id links to. Item names aren't uploaded, so the link text is the item id until ITEM_NAMES knows it.
+// 1 = the first button). Where an item id links to. An award may carry the item's `name` and quality `q` (added
+// later, so older awards lack them): then the link shows the name in its quality colour, otherwise the item id.
 const ITEM_URL = id => `https://www.wowhead.com/classic/item=${id}`;
-const ITEM_NAMES = {};
+const ITEM_NAMES = {}; // itemID -> {n, q}, learned from the loaded awards (also names a replaced item seen elsewhere)
+const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
 
 let db = null, AWARDS = [], lastDoc = null, full = false, err = "", loading = false;
 let GROUPS = {}, CLASS = {}; // gid -> group name (rosters/main), lower-case name -> class (guild/roster)
@@ -108,7 +110,9 @@ const toDate = t => new Date(t * 1000);
 const dayText = d => d.toLocaleDateString(undefined, {weekday: "short", year: "numeric", month: "short", day: "numeric"});
 const hhmm = d => d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"});
 const itemId = a => a.itemID || Number((/^item:(\d+)/.exec(a.item || "") || [])[1]) || 0;
-const itemName = id => ITEM_NAMES[id] || (id ? `Item ${id}` : "Unknown item");
+const itemName = id => (ITEM_NAMES[id] && ITEM_NAMES[id].n) || (id ? `Item ${id}` : "Unknown item");
+const itemLink = id => el("a", {href: ITEM_URL(id), target: "_blank", rel: "noopener",
+  style: ITEM_NAMES[id] && QUALITY[ITEM_NAMES[id].q] ? `color:${QUALITY[ITEM_NAMES[id].q]}` : null}, itemName(id));
 const groupName = a => (a.gid && GROUPS[a.gid]) || a.group || (a.gid ? "Former group" : "");
 const isOther = a => OTHER_REASONS.has(fold(a.reason));
 const clsOf = name => CLASS[fold(name)] || "Unknown";
@@ -117,6 +121,9 @@ const clsOf = name => CLASS[fold(name)] || "Unknown";
 function clean(id, d) {
   if (!d || typeof d.t !== "number" || typeof d.winner !== "string" || !d.winner) return null;
   const str = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
+  const iid = Number.isInteger(d.itemID) && d.itemID > 0 ? d.itemID : Number((/^item:(\d+)/.exec(str(d.item, 200)) || [])[1]) || 0;
+  if (iid && typeof d.name === "string" && d.name.trim())
+    ITEM_NAMES[iid] = {n: d.name.trim().slice(0, 100), q: Number.isInteger(d.q) && d.q >= 0 && d.q <= 7 ? d.q : null};
   return {id, t: d.t, sid: str(d.sid, 80), gid: str(d.gid, 20), group: str(d.group, 24), instance: str(d.instance, 60),
     boss: str(d.boss, 60), item: str(d.item, 200), itemID: Number.isInteger(d.itemID) ? d.itemID : 0, winner: d.winner.slice(0, 40),
     response: str(d.response, 16), rcode: Number.isInteger(d.rcode) ? d.rcode : 0, reason: str(d.reason, 40),
@@ -235,9 +242,9 @@ function render() {
     list.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: d.toLocaleString()},
       el("span", {class: "t"}, hhmm(d)),
       el("span", {class: "item"},
-        id ? el("a", {href: ITEM_URL(id), target: "_blank", rel: "noopener"}, itemName(id)) : itemName(0),
+        id ? itemLink(id) : itemName(0),
         rep.length ? el("span", {class: "rep"}, "replaces ", rep.map((r, j) => [j ? ", " : "",
-          el("a", {href: ITEM_URL(r), target: "_blank", rel: "noopener"}, itemName(r))])) : null),
+          itemLink(r)])) : null),
       el("span", {class: "win", style: `color:var(--${clsOf(a.winner)})`, title: `Show everything ${a.winner} got`,
         onclick: () => { F.winner = a.winner; render(); scrollTo(0, 0); }}, a.winner),
       el("span", {class: "ans"}, answerTag(a)),
