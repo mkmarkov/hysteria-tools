@@ -37,15 +37,16 @@ h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spa
 .pill.edit{color:var(--ok);border-color:#2f6b40}.pill.off{color:var(--warn);border-color:#6b5230}
 nav.tabs{display:flex;gap:2px;padding:0 16px;border-bottom:1px solid var(--line);background:#12151b;overflow-x:auto;position:sticky;top:var(--hdr,52px);z-index:4}
 .part{margin-top:22px;container-type:inline-size}
-.board>div>.part:first-child{margin-top:0}
+.board>.part,.board>div>.part:first-child{margin-top:0}
 .part>h2{font-family:Cinzel,serif;font-size:18px;color:var(--gold);margin:0 0 10px;display:flex;gap:12px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:6px}
 nav.tabs a{padding:9px 14px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
 nav.tabs a:hover{color:var(--text)}
 main{max-width:1880px;margin:0 auto;padding:14px 16px}
-/* wide screens: overview + roster on the left, schedule + loot (+ activity) on the right */
-.board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:start}
-.board>div{min-width:0}
-@media (max-width:1250px){.board{grid-template-columns:minmax(0,1fr)}}
+/* wide screens: two rows, so roster and loot start level: overview | schedule, then roster | loot (+ activity) */
+.board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"ov sc" "ro lo";gap:22px;align-items:start}
+.board>*{min-width:0}
+#sec-overview{grid-area:ov}#sec-schedule{grid-area:sc}#sec-roster{grid-area:ro}.board>.lootcol{grid-area:lo}
+@media (max-width:1250px){.board{grid-template-columns:minmax(0,1fr);grid-template-areas:"ov" "ro" "sc" "lo"}}
 .cols{columns:3 330px;column-gap:14px}
 .cols .card{break-inside:avoid;display:inline-block;width:100%}
 .two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start}
@@ -485,11 +486,10 @@ function render() {
     const part = (id, title, view, extra) => el("section", {id: "sec-" + id, class: "part"},
       el("h2", {}, title, extra ? el("span", {class: "small"}, extra) : null), ...[view].flat());
     app.replaceChildren(el("div", {class: "board"},
-      el("div", {},
-        part("overview", "Overview", overview(g)),
-        part("roster", "Roster", rosterView(g))),
-      el("div", {},
-        part("schedule", "Schedule", scheduleView(g), "raid reset Wednesday · Raid-Helper's time zone (Bulgaria)"),
+      part("overview", "Overview", overview(g)),
+      part("roster", "Roster", rosterView(g)),
+      part("schedule", "Schedule", scheduleView(g), "raid reset Wednesday · Raid-Helper's time zone (Bulgaria)"),
+      el("div", {class: "lootcol"},
         part("loot", "Loot", lootView(g)),
         officer ? part("activity", "Activity", activityView(g), "officers only") : null)));
   });
