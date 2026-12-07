@@ -35,9 +35,10 @@ h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spa
 .small{font-size:12px;color:var(--muted)}
 .pill{font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
 .pill.edit{color:var(--ok);border-color:#2f6b40}.pill.off{color:var(--warn);border-color:#6b5230}
-nav.tabs{display:flex;gap:2px;padding:0 16px;border-bottom:1px solid var(--line);background:#12151b;overflow-x:auto}
+nav.tabs{display:flex;gap:2px;padding:0 16px;border-bottom:1px solid var(--line);background:#12151b;overflow-x:auto;position:sticky;top:var(--hdr,52px);z-index:4}
+.part{margin-top:22px}
+.part>h2{font-family:Cinzel,serif;font-size:18px;color:var(--gold);margin:0 0 10px;display:flex;gap:12px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:6px}
 nav.tabs a{padding:9px 14px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
-nav.tabs a.on{color:var(--gold);border-bottom-color:var(--gold)}
 nav.tabs a:hover{color:var(--text)}
 main{max-width:1180px;margin:0 auto;padding:14px 16px}
 .cols{columns:3 330px;column-gap:14px}
@@ -188,15 +189,15 @@ dialog::backdrop{background:#000a}
 </div></dialog>
 
 <script type="module">
-// One raid group's dashboard: everything about the group on one page, with tabs.
-//   Overview  raid size, roles, classes, leader, next raids and their events, missing buffs, latest loot
+// One raid group's dashboard: everything about the group on one scrolling page, in sections (jump links at the top).
+//   Overview  raid size, roles, classes, leader, next raids and their events, missing buffs
 //   Roster    members (raid and bench), spec, leader, bench, move to another group, remove; add guild characters;
 //             rename, size, clear; copy as text
 //   Schedule  raid days, start time, event title / channel / description, pictures; create / delete the
 //             Raid-Helper event and check sign-ups / send reminders through the bot
 //   Loot      the group's awards from the guild addon (view only)
 //   Activity  the group's entries in the audit log (officers)
-// group.html?g=<group id>#<tab>. Everyone can view; officers edit after unlocking (officer.js).
+// group.html?g=<group id>. Everyone can view; officers edit after unlocking (officer.js).
 // It writes exactly what the roster and schedule pages write (same roster transaction with backup and audit entry,
 // same bot requests), so it needs no rule changes. The roster, schedule and loot parts are copies of the code in
 // index.html, schedule.html and loot.html; those pages are unchanged.
@@ -305,15 +306,16 @@ const provides = (b, x) => b.by.some(k => k === x.cls || k === x.cls + ":" + x.s
 // ---------- state ----------
 let db = null, ROSTER = null, access = null, LOCAL = false;
 let S = null, VERSION = null, officer = false, G = null;   // roster state, guild index (null while loading)
-let GID = null, TAB = "overview";
-const TABS = [["overview", "Overview"], ["roster", "Roster"], ["schedule", "Schedule"], ["loot", "Loot"], ["activity", "Activity", true]];
+let GID = null;
+// the page's sections, in order (jump links at the top); officersOnly sections are hidden from viewers
+const SECTIONS = [["overview", "Overview"], ["roster", "Roster"], ["schedule", "Schedule"], ["loot", "Loot"], ["activity", "Activity", true]];
 const EVENTS = new Map();  // "gid_YYYY-MM-DD" -> raidEvents doc (events the bot created)
 const REQS = new Map();    // "gid_YYYY-MM-DD" -> {kind, status, error} of this browser's event requests
 let botSeen = undefined, stopBot = null;
 const BOT_STALE = 12 * 60e3;
 const botOnline = () => botSeen != null && Date.now() - botSeen < BOT_STALE;
 const LOOT = new Map();    // gid -> {list, err} (loaded when first needed)
-let AUDIT = null, auditShown = 300, auditErr = "", auditFull = false;
+let AUDIT = null, auditShown = 300, auditErr = "", auditFull = false, auditLoading = false;
 let draft = null;          // unsaved schedule edits of the current group ({gid, s})
 let scheduleCard = null;   // the schedule card, kept while there are unsaved edits
 const UI = {q: "", cls: "", only60: true, lootQ: "", lootOther: false};
@@ -421,20 +423,22 @@ function upcoming(days, weeks = 3) {
 function renderPicker() {
   const sel = $("#pick");
   sel.replaceChildren(...(S ? S.groups : []).map(g => el("option", {value: g.id, selected: g.id === GID}, g.name)));
-  sel.onchange = () => go(sel.value, TAB);
+  sel.onchange = () => go(sel.value);
 }
-function renderTabs() {
-  $("#tabs").replaceChildren(...TABS.filter(t => !t[2] || officer).map(([id, label]) =>
-    el("a", {href: `?g=${encodeURIComponent(GID || "")}#${id}`, class: id === TAB ? "on" : "",
-      onclick: e => { e.preventDefault(); go(GID, id); }}, label)));
+const jump = id => { const n = document.getElementById("sec-" + id); if (n) window.scrollTo({top: n.getBoundingClientRect().top + window.scrollY - $("header").offsetHeight - $("#tabs").offsetHeight - 8, behavior: "smooth"}); };
+function renderJumps() {
+  $("#tabs").replaceChildren(...SECTIONS.filter(t => !t[2] || officer).map(([id, label]) =>
+    el("a", {href: "#" + id, onclick: e => { e.preventDefault(); jump(id); }}, label)));
 }
-function go(gid, tab) {
+function go(gid) {
   if (draft && draft.gid !== gid && !confirm("Leave the unsaved schedule changes?")) { renderPicker(); return; }
   if (draft && draft.gid !== gid) { draft = null; scheduleCard = null; }
-  GID = gid; TAB = TABS.some(t => t[0] === tab && (!t[2] || officer)) ? tab : "overview";
+  const changed = gid !== GID;
+  GID = gid;
   setPref("dashGroup", gid);
-  history.replaceState(null, "", `?g=${encodeURIComponent(gid)}#${TAB}`);
+  history.replaceState(null, "", `?g=${encodeURIComponent(gid)}`);
   render();
+  if (changed) window.scrollTo(0, 0);
 }
 function renderMode() {
   document.body.classList.toggle("ro", !officer);
@@ -461,17 +465,26 @@ function render() {
     const want = GID;
     GID = S.groups[0].id;
     if (want) toast("That group doesn't exist any more: showing " + S.groups[0].name);
-    history.replaceState(null, "", `?g=${encodeURIComponent(GID)}#${TAB}`);
+    history.replaceState(null, "", `?g=${encodeURIComponent(GID)}`);
   }
-  if (!TABS.some(t => t[0] === TAB && (!t[2] || officer))) TAB = "overview";
-  renderPicker(); renderTabs();
+  renderPicker(); renderJumps();
   document.title = `Hysteria · ${group().name}`;
+  // rebuild the whole page, keeping the scroll position (the page's height is held while the parts are swapped)
+  const app = $("#app"), y = window.scrollY;
+  app.style.minHeight = app.offsetHeight + "px";
   keepFocus(() => {
     const g = group();
-    const view = TAB === "roster" ? rosterView(g) : TAB === "schedule" ? scheduleView(g) : TAB === "loot" ? lootView(g)
-      : TAB === "activity" ? activityView(g) : overview(g);
-    $("#app").replaceChildren(...[view].flat());
+    const part = (id, title, view, extra) => el("section", {id: "sec-" + id, class: "part"},
+      el("h2", {}, title, extra ? el("span", {class: "small"}, extra) : null), ...[view].flat());
+    app.replaceChildren(
+      el("section", {id: "sec-overview"}, overview(g)),
+      part("roster", "Roster", rosterView(g)),
+      part("schedule", "Schedule", scheduleView(g), "raid reset Wednesday · times in Raid-Helper's time zone (Bulgaria)"),
+      part("loot", "Loot", lootView(g)),
+      officer ? part("activity", "Activity", activityView(g), "officers only") : null);
   });
+  app.style.minHeight = "";
+  if (window.scrollY !== y) window.scrollTo(0, y);
 }
 
 // ---------- overview ----------
@@ -482,7 +495,7 @@ function compCard(g) {
   const leaderX = g.leader && all.find(x => x.name === g.leader);
   return el("section", {class: "card"},
     el("div", {class: "chead"}, el("span", {class: "ttl"}, "Raid"), el("span", {class: "spacer"}),
-      el("a", {href: "#roster", class: "small", onclick: e => { e.preventDefault(); go(GID, "roster"); }}, "Manage roster →")),
+      el("a", {href: "#roster", class: "small", onclick: e => { e.preventDefault(); jump("roster"); }}, "Roster ↓")),
     el("div", {class: "sec"},
       el("div", {class: "stats"},
         el("div", {}, el("span", {class: "big"}, `${active.length}/${g.size}`), el("span", {class: "small"}, "in the raid")),
@@ -529,29 +542,11 @@ function nextRaidsCard(g) {
     el("div", {class: "chead"}, el("span", {class: "ttl"}, "Next raids"),
       el("span", {class: "small"}, s.days.length ? s.days.slice().sort((a, b) => WEEK.indexOf(a) - WEEK.indexOf(b)).map(d => DAY_SHORT[d]).join(", ") : ""),
       el("span", {class: "spacer"}),
-      el("a", {href: "#schedule", class: "small", onclick: e => { e.preventDefault(); go(GID, "schedule"); }}, "Schedule →")),
+      el("a", {href: "#schedule", class: "small", onclick: e => { e.preventDefault(); jump("schedule"); }}, "Schedule ↓")),
     el("div", {class: "sec"}, box));
 }
-function recentLootCard(g) {
-  const L = lootFor(g);
-  const body = el("div");
-  if (!L) body.append(el("div", {class: "empty"}, "Loading…"));
-  else if (L.err) body.append(el("div", {class: "empty"}, L.err));
-  else {
-    const rows = L.list.filter(a => !a.void && !isOther(a)).slice(0, 6);
-    if (!rows.length) body.append(el("div", {class: "empty"}, "No loot recorded for this group yet."));
-    for (const a of rows) body.append(el("div", {class: "e", style: "grid-template-columns:76px minmax(0,1.5fr) minmax(0,1fr)"},
-      el("span", {class: "t"}, toDate(a.t).toLocaleDateString(undefined, {day: "numeric", month: "short"})),
-      el("span", {class: "item"}, itemLink(itemId(a))),
-      el("span", {class: "win", style: `color:var(--${clsOf(a.winner)})`}, a.winner)));
-  }
-  return el("section", {class: "card"},
-    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Latest loot"), el("span", {class: "spacer"}),
-      el("a", {href: "#loot", class: "small", onclick: e => { e.preventDefault(); go(GID, "loot"); }}, "All loot →")),
-    body);
-}
 function overview(g) {
-  return el("div", {class: "cols"}, compCard(g), nextRaidsCard(g), recentLootCard(g), buffsCard(g));
+  return el("div", {class: "cols"}, compCard(g), nextRaidsCard(g), buffsCard(g));
 }
 
 // ---------- roster ----------
@@ -664,6 +659,7 @@ function settingsCard(g) {
       }}, "Clear group")));
 }
 function rosterView(g) {
+  if (!officer) return membersCard(g);   // viewers: no add / settings column
   return el("div", {class: "two"}, el("div", {}, membersCard(g)), el("div", {}, addCard(g), settingsCard(g)));
 }
 function copyGroup(g) {
@@ -891,7 +887,7 @@ function buildScheduleCard(g) {
   const card = el("div", {class: "two"},
     el("div", {},
       el("section", {class: "card"},
-        el("div", {class: "chead"}, el("span", {class: "ttl"}, "Raid times"), el("span", {class: "small"}, "Raid reset: Wednesday · Raid-Helper's time zone (Bulgaria)"),
+        el("div", {class: "chead"}, el("span", {class: "ttl"}, "Raid times"),
           el("span", {class: "spacer"}), chg),
         el("div", {class: "sec"}, el("div", {class: "lbl"}, "Raid days"), el("div", {class: "days"}, dayBtns),
           el("div", {class: "row", style: "margin-top:8px"}, el("span", {class: "small"}, "Start"),
@@ -976,7 +972,7 @@ function lootFor(g) {
     LOOT.set(g.id, {list, err: ""});
   }).catch(e => {
     LOOT.set(g.id, {list: [], err: denied(e) ? "The loot history can't be read yet: its Firestore rules aren't published." : "Could not load the loot: " + e.message});
-  }).finally(() => { if (GID === g.id && (TAB === "loot" || TAB === "overview")) render(); });
+  }).finally(() => { if (GID === g.id) render(); });
   return null;
 }
 function answerTag(a) {
@@ -1034,23 +1030,24 @@ function lootView(g) {
 // ---------- activity (officers: the group's audit log entries) ----------
 const AREA_LABEL = {roster: "Roster", schedule: "Schedule", events: "Events", reminders: "Reminders", pictures: "Pictures", matching: "Matching", bot: "Bot"};
 async function loadAudit() {
-  if (LOCAL) return;
-  AUDIT = null; render();
+  if (LOCAL || auditLoading) return;
+  auditLoading = true;
   try {
     const snap = await getDocs(query(collection(db, "audit"), orderBy("at", "desc"), limit(auditShown)));
     AUDIT = snap.docs.map(d => ({id: d.id, ...d.data({serverTimestamps: "estimate"})}));
     auditFull = snap.size < auditShown; auditErr = "";
   } catch (e) { AUDIT = []; auditErr = denied(e) ? "Not allowed to read the audit log." : "Could not load: " + e.message; }
+  auditLoading = false;
   render();
 }
 function activityView(g) {
-  if (AUDIT == null && !LOCAL) { loadAudit(); return el("div", {class: "msg"}, "Loading…"); }
+  if (AUDIT == null && !LOCAL) { loadAudit(); return el("section", {class: "card"}, el("div", {class: "empty"}, "Loading…")); }
   const rows = (AUDIT || []).filter(e => e.gid === g.id);
   const at = e => e.at && e.at.toDate ? e.at.toDate() : null;
   return el("section", {class: "card"},
-    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Activity"),
+    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Recent changes"),
       el("span", {class: "small"}, `${rows.length} changes to ${g.name} in the last ${(AUDIT || []).length} site changes`),
-      el("span", {class: "spacer"}), el("button", {class: "mini", onclick: loadAudit}, "↻"),
+      el("span", {class: "spacer"}), el("button", {class: "mini", disabled: auditLoading, onclick: loadAudit}, "↻"),
       el("a", {href: "audit.html", class: "small"}, "Full audit log →")),
     auditErr ? el("div", {class: "banner", style: "margin:10px 14px"}, auditErr) : null,
     rows.map(e => { const d = at(e); return el("div", {class: "a"},
@@ -1063,10 +1060,17 @@ function activityView(g) {
 }
 
 // ---------- live parts (events, bot status) ----------
+// a focused dropdown or text field would close / lose its text if the page were rebuilt under it: wait until it loses focus
+let pending = false;
+// (search boxes have an id and get their focus back after a rebuild; other fields would lose what is being typed)
+const busyInput = () => { const a = document.activeElement;
+  return !!(a && a.closest("main") && (a.tagName === "SELECT" || a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && !a.id))); };
+document.addEventListener("focusout", () => setTimeout(() => { if (pending && !busyInput()) { pending = false; render(); } }, 0));
 function refreshLive() {
   renderMode();
-  if (TAB === "schedule" && scheduleCard) scheduleCard.refresh();
-  else if (TAB === "overview" && !document.querySelector("dialog[open]")) render();
+  if (document.querySelector("dialog[open]")) return;
+  if (draft && scheduleCard) scheduleCard.refresh();
+  else if (!busyInput()) render();
 }
 
 // ---------- officer unlock ----------
@@ -1087,7 +1091,6 @@ function wireUnlock() {
 
 // ---------- start ----------
 GID = new URLSearchParams(location.search).get("g") || pref("dashGroup", null);
-TAB = location.hash.slice(1) || "overview";
 window.addEventListener("beforeunload", e => { if (draft) { e.preventDefault(); e.returnValue = ""; } });
 const app = initializeApp(firebaseConfig);
 db = initializeFirestore(app, {ignoreUndefinedProperties: true});
@@ -1101,7 +1104,7 @@ stops.push(onSnapshot(ROSTER, snap => {
   const renamed = S && group() && d.state.groups.find(x => x.id === GID)?.name !== group().name;
   S = d.state; VERSION = d.version;
   if (renamed) LOOT.delete(GID);
-  if (!(TAB === "roster" && document.activeElement && document.activeElement.tagName === "SELECT")) render();
+  if (!busyInput()) render(); else pending = true;
 }, err => $("#app").replaceChildren(el("div", {class: "msg"}, "Could not load: " + err.message))));
 stops.push(onSnapshot(doc(db, "guild", "roster"), snap => { if (LOCAL) return; G = indexGuild(snap.exists() ? snap.data() : {}); render(); },
   () => { G = indexGuild({}); render(); }));
@@ -1120,11 +1123,12 @@ access.watch(ok => {
   render();
 });
 setInterval(() => { if (officer) renderMode(); }, 60e3);
+new ResizeObserver(() => document.documentElement.style.setProperty("--hdr", $("header").offsetHeight + "px")).observe($("header"));
 
 // local testing with sample data (nothing is written to Firestore; edits stay on the page):
 //   groupPreview({roster: <state>, guild: <guild/roster doc>, events: {"g1_2026-12-10": {url}}, loot: [<loot docs with id>],
-//                 audit: [<entries, at as ms>], officer: true, gid: "g1", tab: "roster", fakeBot: fields => result})
-window.groupPreview = ({roster, guild = {chars: []}, events = {}, loot = [], audit = [], officer: asOfficer = true, gid, tab, fakeBot} = {}) => {
+//                 audit: [<entries, at as ms>], officer: true, gid: "g1", fakeBot: fields => result})
+window.groupPreview = ({roster, guild = {chars: []}, events = {}, loot = [], audit = [], officer: asOfficer = true, gid, fakeBot} = {}) => {
   LOCAL = true; stops.forEach(f => f()); if (stopBot) stopBot();
   S = roster; VERSION = 1; G = indexGuild(guild); officer = asOfficer; botSeen = Date.now();
   EVENTS.clear(); for (const [k, v] of Object.entries(events)) EVENTS.set(k, v);
@@ -1134,7 +1138,7 @@ window.groupPreview = ({roster, guild = {chars: []}, events = {}, loot = [], aud
   AUDIT = audit.map(e => ({...e, at: e.at ? {toDate: () => new Date(e.at)} : null})); auditFull = true; auditErr = "";
   window.groupPreview.fakeBot = fakeBot;
   draft = null; scheduleCard = null;
-  go(gid || (S.groups[0] && S.groups[0].id), tab || TAB);
+  go(gid || (S.groups[0] && S.groups[0].id));
 };
 </script>
 </body>

@@ -101,9 +101,10 @@ come with the addon's pull request). Items link to Wowhead Classic and show thei
 its quality colour when the award carries `name` and `q` (requested from the addon; older awards show the item id). Local test without Firestore: `lootPreview({loot: [...], roster, guild})` in the browser console.
 
 ## Group dashboard
-`group.html?g=<group id>` shows one raid group on one page (pick the group at the top), with tabs:
+`group.html?g=<group id>` shows one raid group on one scrolling page (pick the group at the top; links under
+the header jump to each section):
 - **Overview**: raid size, bench, tanks / healers / DPS, classes, raid leader, the next raids and their Discord events,
-  latest loot, buffs and debuffs covered or missing.
+  buffs and debuffs covered or missing.
 - **Roster**: members by role and bench; officers change spec, set the leader, move between raid and bench or to another
   group, remove; add guild characters (one already in another group is moved); rename, raid size, clear; copy as text.
 - **Schedule**: raid days, start time, event title / channel / description, pictures; create or delete the Raid-Helper
@@ -115,7 +116,7 @@ Officers unlock on the page itself. It saves exactly what the roster and schedul
 transaction, backup and audit entry; same bot requests), so it needs no new Firestore rules. Its roster, schedule
 and loot code are copies of the code in `index.html`, `schedule.html` and `loot.html`, which are unchanged and
 don't link to it yet; a later step can move the shared parts into one module. Local test without Firestore:
-`groupPreview({roster, guild, events, loot, audit, officer: true, gid, tab})` in the browser console (edits stay
+`groupPreview({roster, guild, events, loot, audit, officer: true, gid})` in the browser console (edits stay
 on the page; nothing is sent to the bot).
 
 ## Files
