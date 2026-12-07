@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hysteria Raid Roster</title>
+<link rel="stylesheet" href="nav.css?v=2">
+<script src="nav.js?v=2" defer></script>
 <link rel="icon" type="image/png" href="hysteria-logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
@@ -208,8 +210,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   #groups{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(300px,640px);justify-content:start;overflow-x:auto}
   h1{font-size:24px}
   .logo{width:48px;height:48px}
-  header .chipbtn,header .mode,header .small,header a{font-size:14px}
-  header .chipbtn{padding:4px 11px}
+  header .chipbtn,header .mode,header .small,header a,header .pgbtn{font-size:14px}
+  header .chipbtn,header .pgbtn{padding:4px 11px}
   .grphead .acts button.icon{font-size:17px;padding:3px 7px}
   .grphead .acts svg{width:16px;height:16px}
   .col.grp .colbody,#bench .colbody{font-size:15px}
@@ -230,6 +232,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   header{padding:8px 12px;gap:8px}
   header>.grouptoggles>.small,#groupToggles,#benchToggle{display:none}
   header>.grouptoggles,header>.spacer{display:none}
+  body[data-mview] header>.pgnav{display:none}
   header{flex-wrap:nowrap}
   h1{flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .status{flex:none}
@@ -252,7 +255,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   #mact>.mode.edit{color:var(--ok);border-color:#2f6b40}
   body:not([data-mview]) header{flex-wrap:wrap}
   .mhd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
-  #mview,#mact{display:flex;flex-wrap:wrap;gap:6px}
+  #mview,#mact,#mpages{display:flex;flex-wrap:wrap;gap:6px}
   #mview button{border-radius:999px;font-size:13px;padding:5px 12px;max-width:100%}
   #mview button span{display:block;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #mview button.hid{opacity:.5;text-decoration:line-through}
@@ -283,12 +286,6 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <span id="status" class="status"><span class="dot"></span><span id="statustxt">Loading…</span></span>
   <button id="modeBtn" class="mode" title="Officers: unlock editing with the officer key">🔒 View only · Officer unlock</button>
   <span class="spacer"></span>
-  <a id="scheduleLink" href="schedule.html" class="small" style="color:#8fb8ff" title="Each group's raid days, next raid dates, event pictures and channel">Raid schedule</a>
-  <a id="groupLink" href="group.html" class="small" style="color:#8fb8ff" title="One raid group on one page: roster, schedule, events, loot">Group dashboard</a>
-  <a id="lootLink" href="loot.html" class="small" style="color:#8fb8ff" title="Who got which item, raid by raid (from the guild addon's loot council)">Loot history</a>
-  <a id="botLink" href="bot.html" class="small editonly" style="color:#8fb8ff" title="Discord bot chat settings (officers)">Bot settings</a>
-  <a id="auditLink" href="audit.html" class="small editonly" style="color:#8fb8ff" title="Every change made on the site: who, when, what (officers)">Audit log</a>
-  <a id="matchingLink" href="matching.html" class="small" style="display:none;color:#8fb8ff">Discord matching</a>
   <button id="benchToggle" class="chipbtn" title="Show / hide the Players list (only for you)">Players</button>
   <span class="grouptoggles"><span class="small">Show:</span><span id="groupToggles" class="grouptoggles"></span>
     <button id="addGroupBtn" class="chipbtn editonly" title="Create a new group for everyone">+ New group</button></span>
@@ -298,6 +295,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <div id="mpanel">
     <div class="mhd"><span>View</span><button id="mclose">✕ Close</button></div>
     <div id="mview"></div>
+    <div class="mhd"><span>Pages</span></div>
+    <div id="mpages"></div>
     <div class="mhd"><span>Actions</span></div>
     <div id="mact"></div>
   </div>
@@ -1056,8 +1055,6 @@ function setBenchShown(on) {
 }
 $("#benchToggle").onclick = () => setBenchShown(document.body.classList.contains("nobench"));
 setBenchShown(!localStorage.getItem("benchHidden"));
-// link to the Discord name-matching page, only in browsers that have opened its private link
-try { if (localStorage.getItem("matchingKey")) $("#matchingLink").style.display = ""; } catch (e) {}
 
 function copyGroup(g) {
   const all = members(g);
@@ -1214,14 +1211,14 @@ function setView(v) {
 const mMoved = [];
 function mobileActions(on) {
   if (on && !mMoved.length) {
-    ["#modeBtn", "#scheduleLink", "#groupLink", "#botLink", "#matchingLink", "#addGroupBtn"].forEach(q => {
+    [["#modeBtn", "#mact"], [".pgnav", "#mpages"], ["#addGroupBtn", "#mact"]].forEach(([q, to]) => {
       const n = $(q);
       if (!n) return;
       mMoved.push({n, p:n.parentNode, next:n.nextSibling});
-      $("#mact").appendChild(n);
+      $(to).appendChild(n); if (q === ".pgnav") { n.classList.remove("open"); n.classList.add("inpanel"); }
     });
   } else if (!on) {
-    while (mMoved.length) { const m = mMoved.pop(); m.p.insertBefore(m.n, m.next); }
+    while (mMoved.length) { const m = mMoved.pop(); m.n.classList.remove("inpanel", "open"); m.p.insertBefore(m.n, m.next); }
   }
 }
 function setPanel(open) {

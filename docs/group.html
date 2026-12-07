@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hysteria · Group dashboard</title>
+<link rel="stylesheet" href="nav.css?v=2">
+<script src="nav.js?v=2" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -166,16 +168,12 @@ dialog::backdrop{background:#000a}
 </head>
 <body class="ro">
 <header>
-  <h1>Hysteria</h1>
+  <h1>Hysteria · Group dashboard</h1>
   <select id="pick" title="Raid group"></select>
   <span id="mode" class="pill">View only</span>
   <span id="bot" class="pill editonly" style="display:none"></span>
   <button id="modeBtn" class="mini">Officer unlock</button>
   <span class="spacer"></span>
-  <a href="./" class="small">Raid roster</a>
-  <a href="schedule.html" class="small">Raid schedule</a>
-  <a href="loot.html" class="small">Loot history</a>
-  <a href="audit.html" class="small editonly">Audit log</a>
 </header>
 <nav class="tabs" id="tabs"></nav>
 <main id="app"><div class="msg">Loading…</div></main>
