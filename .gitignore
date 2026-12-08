@@ -3,3 +3,5 @@ __pycache__/
 backups/
 matching-key.txt
 officer-keys.txt
+firestore-debug.log
+ui-debug.log

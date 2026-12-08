@@ -1,0 +1,394 @@
+'use strict';
+// Runs the cases of ../rules-tests.md against the Firestore emulator. No npm packages: Node's built-in fetch only.
+// Run from this folder:
+//   firebase emulators:exec --only firestore --project demo-hysteria "node run.js"
+// Everything here is made up (project id, keys, uids, names). It talks only to the local emulator.
+
+const PROJECT = 'demo-hysteria';
+const HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8085';
+const BASE = `http://${HOST}/v1/projects/${PROJECT}/databases/(default)/documents`;
+const CLEAR = `http://${HOST}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`;
+
+// ---- Firestore REST value encoding
+class Dbl { constructor(n) { this.n = n; } }          // a double (JS can't tell 60 from 60.0)
+function enc(v) {
+  if (v === null) return { nullValue: null };
+  if (v instanceof Dbl) return { doubleValue: v.n };
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(enc) } };
+  return { mapValue: { fields: encFields(v) } };
+}
+function encFields(o) {
+  const f = {};
+  for (const k of Object.keys(o)) if (o[k] !== undefined) f[k] = enc(o[k]);
+  return f;
+}
+
+// ---- who is calling: an unsigned token, as the emulator accepts (the official testing library does the same)
+function b64(o) { return Buffer.from(JSON.stringify(o)).toString('base64url'); }
+function token(uid) {
+  const iat = Math.floor(Date.now() / 1000);
+  return b64({ alg: 'none', typ: 'JWT' }) + '.' + b64({
+    iss: 'https://securetoken.google.com/' + PROJECT, aud: PROJECT, sub: uid, user_id: uid, iat, exp: iat + 3600,
+    firebase: { sign_in_provider: 'anonymous', identities: {} } }) + '.';
+}
+const UIDS = { off1: 'uid-officer-1', off2: 'uid-officer-2', revoked: 'uid-revoked', other: 'uid-other' };
+function headers(who) {
+  const h = { 'content-type': 'application/json' };
+  if (who === 'admin') h.authorization = 'Bearer owner';
+  else if (who !== 'anon') h.authorization = 'Bearer ' + token(UIDS[who]);
+  return h;
+}
+
+async function call(who, method, path, body) {
+  const res = await fetch(BASE + path, { method, headers: headers(who), body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  return { status: res.status, text };
+}
+async function admin(method, path, data) {
+  const r = await call('admin', method, path, data ? { fields: encFields(data) } : undefined);
+  if (r.status !== 200) throw new Error('seed failed ' + path + ' ' + r.status + ' ' + r.text);
+}
+
+// ---- seed: two officers (two different keys), one session whose key was revoked, one user with no session
+const KEY1 = 'demo-officer-key-one-0123456789';
+const KEY2 = 'demo-officer-key-two-0123456789';
+const KEY_REVOKED = 'demo-revoked-key-0123456789';
+async function reset(pre) {
+  const r = await fetch(CLEAR, { method: 'DELETE' });
+  if (!r.ok) throw new Error('clear failed ' + r.status);
+  await admin('PATCH', '/officerKeys/' + KEY1, { label: 'Officer One' });
+  await admin('PATCH', '/officerKeys/' + KEY2, { label: 'Officer Two' });
+  await admin('PATCH', '/officerSessions/' + UIDS.off1, { key: KEY1, at: 1 });
+  await admin('PATCH', '/officerSessions/' + UIDS.off2, { key: KEY2, at: 1 });
+  await admin('PATCH', '/officerSessions/' + UIDS.revoked, { key: KEY_REVOKED, at: 1 });   // no officerKeys/KEY_REVOKED
+  for (const [coll, id, data] of pre || []) await admin('PATCH', '/' + coll + '/' + id, data);
+}
+
+// ---- document builders
+const now = Math.floor(Date.now() / 1000);
+const EV = '123456789012345678';
+function without(o, ...ks) { const c = { ...o }; for (const k of ks) delete c[k]; return c; }
+
+const clicked = now - 100;
+function signup(over, idOverride) {
+  const d = { type: 'signup', eventId: EV, character: 'Aldor', class: 'PRIEST', spec: 'Holy', action: 'signup',
+    clickedAt: clicked, status: 'new', createdAt: now, uid: UIDS.off1, ...over };
+  return { id: idOverride || `signup_${d.eventId}_aldor_${d.clickedAt}`, data: d };
+}
+function armory(over) {
+  return { name: 'Aldor', class: 'PRIEST', level: 60, race: 'Human', ilvl: 55, items: { 1: 'item:1234:0', 5: 'item:77' },
+    profs: [{ id: 164, rank: 300, max: 300 }], reportedAt: now, confirmedAt: now, storedAt: now, source: 'self',
+    addonVersion: '1.2.3', uploadedAt: now, uploaderUid: UIDS.off1, ...over };
+}
+function loot(over) {
+  return { recordId: 'Aldor-1790000000-1', rev: 1, t: now - 50, sid: 's1', group: 'Prime', gid: 'g1', instance: 'Molten Core',
+    boss: 'Lucifron', item: 'item:1234:0', itemID: 1234, winner: 'Aldor', response: 'Need', rcode: 1, reason: '',
+    owner: 'Bori', method: 'ML', given: 0, void: false, replaced: ['item:55'], uploadedAt: now, uploaderUid: UIDS.off1,
+    ...over };
+}
+const LID = 'loot_aldor_1790000000_1';
+
+// ---- cases: [label, who, op, collection, id, data, expect, pre]
+const cases = [];
+function T(label, who, op, coll, id, data, expect, pre) { cases.push({ label, who, op, coll, id, data, expect, pre }); }
+const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says no (400 or 409) before the rules run
+
+// requests: sign-up
+{
+  const ok = signup();
+  T('sign-up valid', 'off1', 'create', 'requests', ok.id, ok.data, A);
+  T('sign-up valid, second officer', 'off2', 'create', 'requests', signup({ uid: UIDS.off2 }).id, signup({ uid: UIDS.off2 }).data, A);
+  T('sign-up duplicate id (second create, REST documentId)', 'off2', 'create', 'requests', ok.id, signup({ uid: UIDS.off2 }).data, R,
+    [['requests', ok.id, ok.data]]);
+  T('sign-up duplicate id (create with exists=false)', 'off2', 'createx', 'requests', ok.id, signup({ uid: UIDS.off2 }).data, R,
+    [['requests', ok.id, ok.data]]);
+  T('sign-up duplicate id (plain upsert over it)', 'off2', 'upsert', 'requests', ok.id, signup({ uid: UIDS.off2 }).data, D,
+    [['requests', ok.id, ok.data]]);
+  T('sign-up upsert of a new id', 'off2', 'upsert', 'requests', ok.id, signup({ uid: UIDS.off2 }).data, A);
+  for (const a of ['tentative', 'absence']) {
+    const s = signup({ action: a });
+    T('sign-up action ' + a, 'off1', 'create', 'requests', s.id, s.data, A);
+  }
+  for (const a of ['absent', 'maybe', 'Signup']) {
+    const s = signup({ action: a });
+    T('sign-up action ' + a, 'off1', 'create', 'requests', s.id, s.data, D);
+  }
+  const el = signup({ character: 'Élodie Marie' }, `signup_${EV}_c389lodie_marie_${clicked}`);
+  T('sign-up accented name with a space', 'off1', 'create', 'requests', el.id, el.data, A);
+  for (const [n, nm] of [['slash', 'Bad/Name'], ['dash', 'Bad-Name'], ['pipe', 'Bad|Name'], ['leading space', ' Lead'],
+    ['trailing space', 'Trail '], ['double space', 'Two  Spaces'], ['newline', 'Line\nBreak'], ['U+202E', 'Ab‮cd'],
+    ['U+0085', 'Ab\u0085cd'], ['zero-width space', 'Ab​cd'], ['one character', 'A'], ['49 characters', 'a'.repeat(49)]]) {
+    const s = signup({ character: nm });
+    T('sign-up name: ' + n, 'off1', 'create', 'requests', s.id, s.data, D);
+  }
+  for (const sp of ['-', 'Holy', 'Fire Mage']) {
+    const s = signup({ spec: sp });
+    T('sign-up spec ' + sp, 'off1', 'create', 'requests', s.id, s.data, A);
+  }
+  for (const sp of ['-x', 'Holy-', 'x'.repeat(21), '', 'Ho/ly']) {
+    const s = signup({ spec: sp });
+    T('sign-up spec "' + sp + '"', 'off1', 'create', 'requests', s.id, s.data, D);
+  }
+  const g = signup();
+  for (const [n, id] of [['slash', `signup_${EV}_al/dor_${clicked}`], ['upper case', `signup_${EV}_Aldor_${clicked}`],
+    ['accent', `signup_${EV}_aldör_${clicked}`], ['longer than 160', `signup_${EV}_${'a'.repeat(150)}_${clicked}`],
+    ['not a sign-up id', 'random-id'], ['another event id', `signup_999999999999999999_aldor_${clicked}`],
+    ['another clickedAt', `signup_${EV}_aldor_${clicked - 1}`]]) {
+    T('sign-up id: ' + n, 'off1', 'create', 'requests', id, g.data, n === 'slash' ? R : D);
+  }
+  for (const [n, o] of [['eventId 14 digits', { eventId: '12345678901234' }], ['eventId 21 digits', { eventId: '1'.repeat(21) }],
+    ['eventId letters', { eventId: '12345678901234567a' }], ['eventId a number', { eventId: 123456789012345678 }],
+    ['clickedAt a double', { clickedAt: new Dbl(clicked) }], ['clickedAt a string', { clickedAt: String(clicked) }],
+    ['clickedAt 1000', { clickedAt: 1000 }], ['clickedAt 2 days ahead', { clickedAt: now + 172800 }],
+    ['clickedAt 4 days old', { clickedAt: now - 345600 }], ['status done', { status: 'done' }],
+    ['uid of another user', { uid: UIDS.off2 }], ['class DEATHKNIGHT', { class: 'DEATHKNIGHT' }],
+    ['createdAt a string', { createdAt: 'now' }], ['extra key gid', { gid: 'g1' }], ['extra key by', { by: 'Aldor' }]]) {
+    const s = signup(o);
+    const id = ('eventId' in o || 'clickedAt' in o) ? undefined : s.id;
+    // keep the id in step with the document where the id is not what is being tested
+    const own = ('eventId' in o && typeof o.eventId === 'string') ? `signup_${o.eventId}_aldor_${clicked}`
+      : ('clickedAt' in o && typeof o.clickedAt === 'number') ? `signup_${EV}_aldor_${o.clickedAt}`
+      : ('clickedAt' in o) ? `signup_${EV}_aldor_${clicked}` : s.id;
+    T('sign-up: ' + n, 'off1', 'create', 'requests', id === undefined ? own : id, s.data, D);
+  }
+  for (const k of ['type', 'eventId', 'character', 'class', 'spec', 'action', 'clickedAt', 'status', 'createdAt', 'uid']) {
+    T('sign-up missing ' + k, 'off1', 'create', 'requests', ok.id, without(ok.data, k), D);
+  }
+  T('sign-up by a user without a session', 'other', 'create', 'requests', ok.id, ok.data, D);
+  T('sign-up by a revoked key', 'revoked', 'create', 'requests', ok.id, signup({ uid: UIDS.revoked }).data, D);
+  T('sign-up by someone not signed in', 'anon', 'create', 'requests', ok.id, ok.data, D);
+  T('sign-up spoofing another officer uid', 'off2', 'create', 'requests', ok.id, ok.data, D);
+  T('request get by officer', 'off1', 'get', 'requests', ok.id, null, A, [['requests', ok.id, ok.data]]);
+  T('request get by other user', 'other', 'get', 'requests', ok.id, null, D, [['requests', ok.id, ok.data]]);
+  T('request get by anonymous', 'anon', 'get', 'requests', ok.id, null, D, [['requests', ok.id, ok.data]]);
+  T('request get by revoked key', 'revoked', 'get', 'requests', ok.id, null, D, [['requests', ok.id, ok.data]]);
+  T('request list by officer', 'off1', 'list', 'requests', '', null, D, [['requests', ok.id, ok.data]]);
+  T('request list by other user', 'other', 'list', 'requests', '', null, D, [['requests', ok.id, ok.data]]);
+  T('request list by anonymous', 'anon', 'list', 'requests', '', null, D, [['requests', ok.id, ok.data]]);
+  T('request update by officer', 'off1', 'update', 'requests', ok.id, { ...ok.data, spec: 'Shadow' }, D, [['requests', ok.id, ok.data]]);
+  T('request delete by officer', 'off1', 'delete', 'requests', ok.id, null, D, [['requests', ok.id, ok.data]]);
+
+  // the owner's existing request types still work
+  const ce = { type: 'create_event', gid: 'g1', date: '2026-12-10', status: 'new', createdAt: now, uid: UIDS.off1 };
+  T('existing create_event', 'off1', 'create', 'requests', 'r1', ce, A);
+  T('existing delete_event', 'off1', 'create', 'requests', 'r2', { ...ce, type: 'delete_event' }, A);
+  T('existing signup_status', 'off1', 'create', 'requests', 'r3', { ...ce, type: 'signup_status' }, A);
+  T('existing send_reminder', 'off1', 'create', 'requests', 'r4',
+    { ...ce, type: 'send_reminder', to: ['Aldor'], text: 'Please sign up', mode: 'dm' }, A);
+  T('existing upload_image', 'off1', 'create', 'requests', 'r5',
+    { type: 'upload_image', gid: 'g1', data: 'AAAA', status: 'new', createdAt: now, uid: UIDS.off1 }, A);
+  T('create_event by a revoked key', 'revoked', 'create', 'requests', 'r6', { ...ce, uid: UIDS.revoked }, D);
+  T('create_event with sign-up keys mixed in', 'off1', 'create', 'requests', 'r7', { ...ce, eventId: EV }, D);
+}
+
+// armory
+{
+  const a = armory();
+  const pre = [['armory', 'aldor', a]];
+  T('armory read by anyone', 'anon', 'get', 'armory', 'aldor', null, A, pre);
+  T('armory list by anyone', 'anon', 'list', 'armory', '', null, A, pre);
+  T('armory create by officer', 'off1', 'create', 'armory', 'aldor', a, A);
+  T('armory update with an older reportedAt', 'off1', 'update', 'armory', 'aldor', armory({ reportedAt: now - 10 }), D, pre);
+  T('armory update with an equal reportedAt', 'off1', 'update', 'armory', 'aldor', armory({ ilvl: 70 }), A, pre);
+  T('armory update with a newer reportedAt', 'off1', 'update', 'armory', 'aldor', armory({ reportedAt: now + 10 }), A, pre);
+  T('armory upsert over a newer report (older reportedAt)', 'off1', 'upsert', 'armory', 'aldor', armory({ reportedAt: now - 10 }), D, pre);
+  T('armory update by another officer', 'off2', 'update', 'armory', 'aldor', armory({ ilvl: 60, uploaderUid: UIDS.off2 }), A, pre);
+  T('armory empty class', 'off1', 'create', 'armory', 'aldor', armory({ class: '' }), A);
+  T('armory name with a space', 'off1', 'create', 'armory', 'mary_ann', armory({ name: 'Mary Ann' }), A);
+  T('armory accented name (hex id)', 'off1', 'create', 'armory', 'c389lodie_marie', armory({ name: 'Élodie Marie' }), A);
+  T('armory name does not match the id', 'off1', 'create', 'armory', 'bori', a, D);
+  T('armory name with a space, wrong id', 'off1', 'create', 'armory', 'maryann', armory({ name: 'Mary Ann' }), D);
+  for (const id of ['Aldor', 'a', 'al/dor', 'aldor-x', 'x'.repeat(73)]) {
+    T('armory bad id ' + id, 'off1', 'create', 'armory', id, a, id.includes('/') ? R : D);
+  }
+  for (const [n, o] of [['slot 4', { items: { 4: 'item:1' } }], ['slot 19', { items: { 19: 'item:1' } }],
+    ['item not an item string', { items: { 1: 'banana' } }], ['item a number', { items: { 1: 5 } }],
+    ['item 201 characters', { items: { 1: 'item:' + '1'.repeat(197) } }], ['items a string', { items: 'x' }],
+    ['items a list', { items: ['item:1'] }], ['profs 7 entries', { profs: Array(7).fill({ id: 164, rank: 1, max: 1 }) }],
+    ['profs entry a string', { profs: ['x'.repeat(5000)] }], ['profs entry with extra key', { profs: [{ id: 1, rank: 1, max: 1, x: 1 }] }],
+    ['profs entry rank a string', { profs: [{ id: 1, rank: 'a', max: 1 }] }],
+    ['profs entry rank a double', { profs: [{ id: 1, rank: new Dbl(1.5), max: 1 }] }],
+    ['profs a map', { profs: { a: 1 } }], ['level 101', { level: 101 }], ['level a double', { level: new Dbl(60.5) }],
+    ['level -1', { level: -1 }], ['ilvl 1001', { ilvl: 1001 }], ['race 21 characters', { race: 'r'.repeat(21) }],
+    ['class DEATHKNIGHT', { class: 'DEATHKNIGHT' }], ['source other', { source: 'other' }],
+    ['uploaderUid of another user', { uploaderUid: UIDS.off2 }], ['time out of range', { reportedAt: 5 }],
+    ['addonVersion 13 characters', { addonVersion: '1'.repeat(13) }], ['name with U+202E', { name: 'Ab‮cd' }],
+    ['extra key notes', { notes: 'x' }]]) {
+    T('armory: ' + n, 'off1', 'create', 'armory', 'aldor', armory(o), D);
+  }
+  for (const k of Object.keys(a)) T('armory missing ' + k, 'off1', 'create', 'armory', 'aldor', without(a, k), D);
+  T('armory create by other user', 'other', 'create', 'armory', 'aldor', armory({ uploaderUid: UIDS.other }), D);
+  T('armory create by revoked key', 'revoked', 'create', 'armory', 'aldor', armory({ uploaderUid: UIDS.revoked }), D);
+  T('armory create by anonymous', 'anon', 'create', 'armory', 'aldor', a, D);
+  T('armory delete by officer', 'off1', 'delete', 'armory', 'aldor', null, A, pre);
+  T('armory delete by other user', 'other', 'delete', 'armory', 'aldor', null, D, pre);
+  T('armory delete by anonymous', 'anon', 'delete', 'armory', 'aldor', null, D, pre);
+  T('armory delete by revoked key', 'revoked', 'delete', 'armory', 'aldor', null, D, pre);
+}
+
+// loot
+{
+  const l = loot();
+  const pre = [['loot', LID, l]];
+  T('loot read by anyone', 'anon', 'get', 'loot', LID, null, A, pre);
+  T('loot list by anyone', 'anon', 'list', 'loot', '', null, A, pre);
+  T('loot create', 'off1', 'create', 'loot', LID, l, A);
+  T('loot create with only the required fields', 'off1', 'create', 'loot', LID,
+    { recordId: l.recordId, rev: 1, t: l.t, winner: 'Aldor', owner: 'Bori', uploadedAt: now, uploaderUid: UIDS.off1 }, A);
+  T('loot update rev 2 (stored 1)', 'off2', 'update', 'loot', LID, loot({ rev: 2, void: true, uploaderUid: UIDS.off2 }), A, pre);
+  T('loot update rev 11 (stored 1)', 'off1', 'update', 'loot', LID, loot({ rev: 11 }), A, pre);
+  T('loot update rev 12 (stored 1)', 'off1', 'update', 'loot', LID, loot({ rev: 12 }), A, pre);
+  T('loot update 15 -> 16', 'off1', 'update', 'loot', LID, loot({ rev: 16 }), A, [['loot', LID, loot({ rev: 15 })]]);
+  T('loot update 16 -> 16', 'off1', 'update', 'loot', LID, loot({ rev: 16 }), D, [['loot', LID, loot({ rev: 16 })]]);
+  T('loot update 16 -> 900', 'off1', 'update', 'loot', LID, loot({ rev: 900 }), A, [['loot', LID, loot({ rev: 16 })]]);
+  T('loot update same rev, changed content', 'off1', 'update', 'loot', LID, loot({ winner: 'Bori' }), D, pre);
+  T('loot update lower rev', 'off1', 'update', 'loot', LID, loot({ rev: 1 }), D, [['loot', LID, loot({ rev: 5 })]]);
+  T('loot update rev 1000 (stored 995)', 'off1', 'update', 'loot', LID, loot({ rev: 1000 }), A, [['loot', LID, loot({ rev: 995 })]]);
+  T('loot update rev 1001 (stored 995)', 'off1', 'update', 'loot', LID, loot({ rev: 1001 }), D, [['loot', LID, loot({ rev: 995 })]]);
+  T('loot update same owner, higher rev', 'off1', 'update', 'loot', LID, loot({ rev: 3, owner: 'Bori' }), A, pre);
+  T('loot update changing the owner', 'off1', 'update', 'loot', LID, loot({ rev: 3, owner: 'Cora' }), D, pre);
+  T('loot update with another recordId', 'off1', 'update', 'loot', LID, loot({ rev: 2, recordId: 'Bori-1790000000-1' }), D, pre);
+  T('loot created twice (second create, REST documentId)', 'off1', 'create', 'loot', LID, l, R, pre);
+  T('loot created twice (create with exists=false, same rev)', 'off1', 'createx', 'loot', LID, l, R, pre);
+  T('loot upsert over it with a higher rev', 'off1', 'upsert', 'loot', LID, loot({ rev: 2 }), A, pre);
+  T('loot create rev 15', 'off1', 'create', 'loot', LID, loot({ rev: 15 }), A);
+  T('loot create rev 1000', 'off1', 'create', 'loot', LID, loot({ rev: 1000 }), A);
+  T('loot create rev 1001', 'off1', 'create', 'loot', LID, loot({ rev: 1001 }), D);
+  T('loot create rev 0', 'off1', 'create', 'loot', LID, loot({ rev: 0 }), D);
+  // item name and quality (optional)
+  T('loot create with name and q', 'off1', 'create', 'loot', LID, loot({ name: 'Band of Testing', q: 4 }), A);
+  T('loot create without name and q', 'off1', 'create', 'loot', LID, loot(), A);
+  T('loot create with a 100-character name, q 0', 'off1', 'create', 'loot', LID, loot({ name: 'a'.repeat(100), q: 0 }), A);
+  T('loot create with q 7', 'off1', 'create', 'loot', LID, loot({ q: 7 }), A);
+  T('loot create with a name of non-ASCII letters', 'off1', 'create', 'loot', LID, loot({ name: 'Bague de Lumière' }), A);
+  T('loot create with a 101-character name', 'off1', 'create', 'loot', LID, loot({ name: 'a'.repeat(101) }), D);
+  T('loot create with a control character in the name', 'off1', 'create', 'loot', LID, loot({ name: 'Bad\u0001name' }), D);
+  T('loot create with a newline in the name', 'off1', 'create', 'loot', LID, loot({ name: 'Bad\nname' }), D);
+  T('loot create with a | in the name', 'off1', 'create', 'loot', LID, loot({ name: '|cffff0000Red|r' }), D);
+  T('loot create with U+0085 in the name', 'off1', 'create', 'loot', LID, loot({ name: 'Ab\u0085cd' }), D);
+  T('loot create with q 8', 'off1', 'create', 'loot', LID, loot({ q: 8 }), D);
+  T('loot create with q -1', 'off1', 'create', 'loot', LID, loot({ q: -1 }), D);
+  T('loot create with q a string', 'off1', 'create', 'loot', LID, loot({ q: '3' }), D);
+  T('loot create with q a double', 'off1', 'create', 'loot', LID, loot({ q: new Dbl(3.5) }), D);
+  T('loot create with name a number', 'off1', 'create', 'loot', LID, loot({ name: 5 }), D);
+  T('loot create with name a list', 'off1', 'create', 'loot', LID, loot({ name: ['x'] }), D);
+  T('loot create rev a double', 'off1', 'create', 'loot', LID, loot({ rev: new Dbl(1.5) }), D);
+  for (const id of ['Loot_x', 'other_x', 'loot_a/b', 'loot-x']) T('loot bad id ' + id, 'off1', 'create', 'loot', id, l, id.includes('/') ? R : D);
+  for (const [n, o] of [['winner with a slash', { winner: 'Bad/Name' }], ['owner with U+0085', { owner: 'Ab\u0085cd' }],
+    ['boss 61 characters', { boss: 'b'.repeat(61) }], ['response 17 characters', { response: 'r'.repeat(17) }],
+    ['method auto', { method: 'auto' }], ['rcode 6', { rcode: 6 }], ['replaced 3 entries', { replaced: ['item:1', 'item:2', 'item:3'] }],
+    ['replaced huge string element', { replaced: ['x'.repeat(5000)] }], ['replaced number element', { replaced: [5] }],
+    ['replaced a string', { replaced: 'item:1' }], ['void a string', { void: 'yes' }], ['itemID a double', { itemID: new Dbl(1.5) }],
+    ['item not an item', { item: 'banana' }], ['uploaderUid of another user', { uploaderUid: UIDS.off2 }],
+    ['extra key votes', { votes: [] }], ['extra key notes', { notes: 'x' }], ['t out of range', { t: 5 }],
+    ['recordId 121 characters', { recordId: 'r'.repeat(121) }]]) {
+    T('loot: ' + n, 'off1', 'create', 'loot', LID, loot(o), D);
+  }
+  T('loot delete by officer', 'off1', 'delete', 'loot', LID, null, D, pre);
+  T('loot create by other user', 'other', 'create', 'loot', LID, loot({ uploaderUid: UIDS.other }), D);
+  T('loot create by revoked key', 'revoked', 'create', 'loot', LID, loot({ uploaderUid: UIDS.revoked }), D);
+  T('loot create by anonymous', 'anon', 'create', 'loot', LID, l, D);
+  T('loot update by other user', 'other', 'update', 'loot', LID, loot({ rev: 2 }), D, pre);
+}
+
+// lootLog
+{
+  const LL = 'll_0123456789abcdef0123456789abcdef';
+  const ll = (o) => ({ t: now - 30, sid: 'session-1', k: 'award', by: 'Aldor', to: 'Bori', i: 3, item: 1234, a: 'Lucifron', b: 'Need/Greed - x',
+    n: 2, group: 'Prime', via: 'Cora', uploaderUid: UIDS.off1, uploadedAt: now, ...o });
+  const pre = [['lootLog', LL, ll()]];
+  T('lootLog create by officer', 'off1', 'create', 'lootLog', LL, ll(), A);
+  T('lootLog create by officer 2', 'off2', 'create', 'lootLog', LL, ll({ uploaderUid: UIDS.off2 }), A);
+  T('lootLog create with only the required fields', 'off1', 'create', 'lootLog', LL,
+    { t: now - 30, sid: 's', k: 'session_start', by: 'Aldor', uploaderUid: UIDS.off1, uploadedAt: now }, A);
+  T('lootLog duplicate create (REST documentId)', 'off2', 'create', 'lootLog', LL, ll({ uploaderUid: UIDS.off2 }), R, pre);
+  T('lootLog upsert over an existing entry', 'off1', 'upsert', 'lootLog', LL, ll({ n: 3 }), D, pre);
+  T('lootLog get by officer', 'off1', 'get', 'lootLog', LL, null, A, pre);
+  T('lootLog list by officer', 'off1', 'list', 'lootLog', '', null, A, pre);
+  for (const w of ['other', 'revoked', 'anon']) {
+    T('lootLog get by ' + w, w, 'get', 'lootLog', LL, null, D, pre);
+    T('lootLog list by ' + w, w, 'list', 'lootLog', '', null, D, pre);
+    T('lootLog create by ' + w, w, 'create', 'lootLog', LL, ll({ uploaderUid: UIDS[w] }), D);
+  }
+  T('lootLog update by officer', 'off1', 'update', 'lootLog', LL, ll({ n: 3 }), D, pre);
+  T('lootLog delete by officer', 'off1', 'delete', 'lootLog', LL, null, D, pre);
+  for (const id of ['ll_0123', 'LL_0123456789abcdef0123456789abcdef', 'll_0123456789ABCDEF0123456789abcdef',
+    'll_0123456789abcdef0123456789abcdef0', 'xx_0123456789abcdef0123456789abcdef', 'logentry']) {
+    T('lootLog bad id ' + id, 'off1', 'create', 'lootLog', id, ll(), D);
+  }
+  for (const [n, o] of [['t 1699999999', { t: 1699999999 }], ['t in the far future', { t: now + 5 * 86400 }],
+    ['t a double', { t: new Dbl(now - 5) }], ['t a string', { t: String(now) }],
+    ['sid empty', { sid: '' }], ['sid 81 characters', { sid: 's'.repeat(81) }], ['sid a number', { sid: 5 }],
+    ['k empty', { k: '' }], ['k upper case', { k: 'Award' }], ['k 25 characters', { k: 'a'.repeat(25) }], ['k with a digit', { k: 'a1' }],
+    ['by with a slash', { by: 'Bad/Name' }], ['by with U+202E', { by: 'Ab‮cd' }], ['by one character', { by: 'A' }],
+    ['to with a dash', { to: 'Bad-Name' }], ['via with U+0085', { via: 'Ab\u0085cd' }],
+    ['i 0', { i: 0 }], ['i 101', { i: 101 }], ['i a double', { i: new Dbl(1.5) }],
+    ['item 0', { item: 0 }], ['item 10000000', { item: 10000000 }], ['item a string', { item: 'item:1' }],
+    ['a 61 characters', { a: 'a'.repeat(61) }], ['a with a pipe', { a: 'x|y' }], ['a with a newline', { a: 'x\ny' }],
+    ['a with U+200B', { a: 'x​y' }], ['b 61 characters', { b: 'b'.repeat(61) }], ['b a number', { b: 5 }],
+    ['n 1000001', { n: 1000001 }], ['group 25 characters', { group: 'g'.repeat(25) }],
+    ['group with a pipe', { group: 'a|b' }], ['uploaderUid of another user', { uploaderUid: UIDS.off2 }],
+    ['uploadedAt 25 hours old', { uploadedAt: now - 90000 }], ['uploadedAt 61 minutes ahead', { uploadedAt: now + 3660 }],
+    ['uploadedAt a string', { uploadedAt: 'now' }], ['unknown extra field', { extra: 1 }], ['extra field notes', { notes: 'x' }]]) {
+    T('lootLog: ' + n, 'off1', 'create', 'lootLog', LL, ll(o), D);
+  }
+  for (const [n, o] of [['a 60 characters', { a: 'a'.repeat(60) }], ['a with a slash and a dash', { a: 'a/b-c' }],
+    ['a empty', { a: '' }], ['t 1700000000', { t: 1700000000 }], ['t a day ahead', { t: now + 80000 }], ['i 100', { i: 100 }],
+    ['item 9999999', { item: 9999999 }], ['n 0', { n: 0 }], ['n 1000000', { n: 1000000 }],
+    ['uploadedAt 23 hours old', { uploadedAt: now - 82800 }], ['uploadedAt 59 minutes ahead', { uploadedAt: now + 3540 }], ['group 24 characters', { group: 'g'.repeat(24) }],
+    ['sid 80 characters', { sid: 's'.repeat(80) }], ['k 24 characters', { k: 'a_'.repeat(12) }], ['by accented with a space', { by: 'Élodie Marie' }]]) {
+    T('lootLog ok: ' + n, 'off1', 'create', 'lootLog', LL, ll(o), A);
+  }
+  // autoaward, histvoid, rules: the rules have no kind list (k is any 1..24 of a-z and _), so these are format checks
+  for (const [k, o] of [['autoaward', { b: 'Disenchant' }], ['histvoid', { b: 'Mistake' }], ['histvoid', { b: undefined }],
+    ['rules', { b: 'autoaward, council', sid: '-', to: undefined, i: undefined, item: undefined }]]) {
+    const e = ll({ k, ...o }); for (const f of Object.keys(e)) if (e[f] === undefined) delete e[f];
+    T('lootLog kind ' + k + ' allowed' + (o.b === undefined ? ' without b' : ''), 'off1', 'create', 'lootLog', LL, e, A);
+    T('lootLog kind ' + k + ' with an unknown extra field', 'off1', 'create', 'lootLog', LL, { ...e, extra: 1 }, D);
+  }
+  T('lootLog unknown kind with upper case', 'off1', 'create', 'lootLog', LL, ll({ k: 'Autoaward' }), D);
+  T('lootLog kind rules with b of 61 characters', 'off1', 'create', 'lootLog', LL, ll({ k: 'rules', sid: '-', b: 'b'.repeat(61) }), D);
+  for (const k of ['t', 'sid', 'k', 'by', 'uploaderUid', 'uploadedAt']) T('lootLog missing ' + k, 'off1', 'create', 'lootLog', LL, without(ll(), k), D);
+}
+
+// closed
+T('attendance is closed (officer create)', 'off1', 'create', 'attendance', 'a1', { at: now, kind: 'boss', members: [] }, D);
+T('attendance is closed (officer read)', 'off1', 'get', 'attendance', 'a1', null, D);
+T('unknown collection is closed', 'off1', 'create', 'somethingelse', 'x', { a: 1 }, D);
+T('unknown collection read', 'anon', 'get', 'somethingelse', 'x', null, D);
+
+// ---- run
+async function act(c) {
+  const p = '/' + c.coll + (c.id ? '/' + c.id : '');
+  const body = c.data ? { fields: encFields(c.data) } : undefined;
+  switch (c.op) {
+    case 'create': return call(c.who, 'POST', '/' + c.coll + '?documentId=' + encodeURIComponent(c.id), body);
+    case 'createx': return call(c.who, 'PATCH', p + '?currentDocument.exists=false', body);
+    case 'upsert': return call(c.who, 'PATCH', p, body);
+    case 'update': return call(c.who, 'PATCH', p + '?currentDocument.exists=true', body);
+    case 'get': return call(c.who, 'GET', p);
+    case 'list': return call(c.who, 'GET', '/' + c.coll);
+    case 'delete': return call(c.who, 'DELETE', p);
+    default: throw new Error('op ' + c.op);
+  }
+}
+
+(async () => {
+  let pass = 0, fail = 0;
+  const only = process.argv[2];
+  for (const c of cases) {
+    if (only && !c.label.includes(only)) continue;
+    await reset(c.pre);
+    const r = await act(c);
+    const got = r.status === 200 ? A : (r.status === 403 ? D : ((r.status === 400 || r.status === 409) && c.expect === R ? R : 'error ' + r.status));
+    const ok = got === c.expect;
+    if (ok) pass++; else fail++;
+    const extra = (!ok || /duplicate|twice|slash|a.b|al.dor|upsert/.test(c.label)) ? '   [HTTP ' + r.status + ' ' + r.text.replace(/\s+/g, ' ').slice(0, 160) + ']' : '';
+    console.log((ok ? 'PASS' : 'FAIL') + '  ' + c.label + '  (' + c.who + ' ' + c.op + ' ' + c.coll + ': expected ' + c.expect + ', got ' + got + ')' + extra);
+  }
+  console.log('\n' + pass + ' passed, ' + fail + ' failed, ' + (pass + fail) + ' cases');
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });

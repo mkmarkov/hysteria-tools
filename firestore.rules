@@ -117,6 +117,94 @@ service cloud.firestore {
       allow write: if false;            // only the bot
     }
 
+    // ---- Helpers for the uploads from the guild's helper app (a small program on an officer's PC that reads the addon's
+    // saved data and sends it here, signed in like an officer's browser). Functions are declared before the blocks that use them.
+    // Text of lo..hi characters in field f (the helper caps bytes, which is the stricter limit)
+    function boundedStr(d, f, lo, hi) {
+      return d[f] is string && d[f].size() >= lo && d[f].size() <= hi;
+    }
+    // a character name as the addon writes it: 2-48 characters, accents and single inner spaces fine; no control, format
+    // or zero-width characters (\p{C}), no line or paragraph separators, no / | - (no realm part), no leading, trailing
+    // or double space
+    function validName(s) {
+      return s is string && s.size() >= 2 && s.size() <= 48
+        && s.matches('[^\\p{C}\\p{Zl}\\p{Zp}/|-]+')
+        && !s.matches(' .*') && !s.matches('.* ') && !s.matches('.*  .*');
+    }
+    // whole seconds since 1970, in the range the addon uses (2020 to 2096)
+    function validTime(t) {
+      return t is int && t >= 1600000000 && t <= 4000000000;
+    }
+    // an item in short form: item:<id> followed by numbers and colons
+    function validItem(s) {
+      return s is string && s.size() <= 200 && s.matches('item:-?[0-9]+[0-9:-]*');
+    }
+    function slotOk(m, k) {
+      return !(k in m) || validItem(m[k]);
+    }
+    // the Armory's gear map: at most the 17 equipment slots, each one an item
+    function gearSlotsOk(m) {
+      return m is map && m.size() <= 17
+        && m.keys().hasOnly(['1', '2', '3', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18'])
+        && slotOk(m, '1') && slotOk(m, '2') && slotOk(m, '3') && slotOk(m, '5') && slotOk(m, '6') && slotOk(m, '7')
+        && slotOk(m, '8') && slotOk(m, '9') && slotOk(m, '10') && slotOk(m, '11') && slotOk(m, '12')
+        && slotOk(m, '13') && slotOk(m, '14') && slotOk(m, '15') && slotOk(m, '16') && slotOk(m, '17')
+        && slotOk(m, '18');
+    }
+    // entry i of the profession list (if there is one): a map of exactly id, rank, max, all ints
+    function profOk(l, i) {
+      return l.size() <= i
+        || (l[i] is map && l[i].keys().hasOnly(['id', 'rank', 'max']) && l[i].keys().hasAll(['id', 'rank', 'max'])
+            && l[i]['id'] is int && l[i]['id'] >= 1 && l[i]['id'] <= 100000
+            && l[i]['rank'] is int && l[i]['rank'] >= 0 && l[i]['rank'] <= 1000
+            && l[i]['max'] is int && l[i]['max'] >= 0 && l[i]['max'] <= 1000);
+    }
+    function profsOk(l) {
+      return l is list && l.size() <= 6
+        && profOk(l, 0) && profOk(l, 1) && profOk(l, 2) && profOk(l, 3) && profOk(l, 4) && profOk(l, 5);
+    }
+    // up to two replaced items
+    function replacedOk(l) {
+      return l is list && l.size() <= 2
+        && (l.size() < 1 || validItem(l[0])) && (l.size() < 2 || validItem(l[1]));
+    }
+    function validClass(c) {
+      return c in ['WARRIOR', 'PALADIN', 'HUNTER', 'ROGUE', 'PRIEST', 'SHAMAN', 'MAGE', 'WARLOCK', 'DRUID'];
+    }
+    // the id the helper gives a plain-ASCII name: lower case, space as underscore (other names are hex-encoded by the
+    // helper, so their id can't be checked here)
+    function armoryKey(name) {
+      return name.lower().replace(' ', '_');
+    }
+    function lootOk(id, d) {
+      return id.size() <= 200 && id.matches('loot_[a-z0-9_]+')
+        && d.keys().hasOnly(['recordId', 'rev', 't', 'sid', 'group', 'gid', 'instance', 'boss', 'item', 'itemID',
+             'winner', 'response', 'rcode', 'reason', 'owner', 'method', 'given', 'void', 'replaced',
+             'name', 'q', 'uploadedAt', 'uploaderUid'])
+        && d.keys().hasAll(['recordId', 'rev', 't', 'winner', 'owner', 'uploadedAt', 'uploaderUid'])
+        && boundedStr(d, 'recordId', 1, 120)
+        && d.rev is int && d.rev >= 1 && d.rev <= 1000
+        && validTime(d.t) && validTime(d.uploadedAt)
+        && validName(d.winner) && validName(d.owner)
+        && d.uploaderUid == request.auth.uid
+        && (!('sid' in d) || boundedStr(d, 'sid', 0, 80))
+        && (!('group' in d) || boundedStr(d, 'group', 0, 24))
+        && (!('gid' in d) || boundedStr(d, 'gid', 0, 20))
+        && (!('instance' in d) || boundedStr(d, 'instance', 0, 60))
+        && (!('boss' in d) || boundedStr(d, 'boss', 0, 60))
+        && (!('item' in d) || d.item == '' || validItem(d.item))
+        && (!('itemID' in d) || (d.itemID is int && d.itemID >= 0 && d.itemID <= 9999999))
+        && (!('response' in d) || boundedStr(d, 'response', 0, 16))
+        && (!('rcode' in d) || (d.rcode is int && d.rcode >= 0 && d.rcode <= 5))
+        && (!('reason' in d) || boundedStr(d, 'reason', 0, 40))
+        && (!('method' in d) || d.method in ['', 'ML', 'trade', 'manual'])
+        && (!('given' in d) || d.given == 0 || validTime(d.given))
+        && (!('void' in d) || d['void'] is bool)
+        && (!('replaced' in d) || replacedOk(d.replaced))
+        && (!('name' in d) || (boundedStr(d, 'name', 0, 100) && d.name.matches('[^\\p{C}\\p{Zl}\\p{Zp}|]*')))
+        && (!('q' in d) || (d.q is int && d.q >= 0 && d.q <= 7));
+    }
+
     // Raid schedule (schedule.html): officers ask the bot to create or delete a group's Raid-Helper event for one date,
     // check who signed up and send sign-up reminders.
     // The bot reads only type, gid and date (or the picture), and takes everything else from the saved roster.
@@ -144,6 +232,32 @@ service cloud.firestore {
           || (request.resource.data.type == 'upload_image'
              && request.resource.data.keys().hasOnly(['type', 'gid', 'data', 'status', 'createdAt', 'uid'])
              && request.resource.data.data is string && request.resource.data.data.size() <= 950000));
+      // Sign-ups clicked in game, sent by an officer's helper app (the addon's sign-up buttons). The bot reads them with
+      // the service account. The id is signup_<eventId>_<character>_<clickedAt>, so the same click sent by several
+      // officers is the same id: the second create is refused and that is how duplicates are dropped. The client sees
+      // PERMISSION_DENIED (a create over an existing document counts as an update, which is not allowed).
+      allow create: if isOfficer()
+        && request.resource.data.keys().hasOnly(['type', 'eventId', 'character', 'class', 'spec', 'action',
+             'clickedAt', 'status', 'createdAt', 'uid'])
+        && request.resource.data.keys().hasAll(['type', 'eventId', 'character', 'class', 'spec', 'action',
+             'clickedAt', 'status', 'createdAt', 'uid'])
+        && request.resource.data.type == 'signup'
+        && request.resource.data.status == 'new'
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.eventId is string && request.resource.data.eventId.matches('[0-9]{15,20}')
+        && validName(request.resource.data.character)
+        && validClass(request.resource.data['class'])
+        && request.resource.data.spec is string && request.resource.data.spec.matches('(-|[A-Za-z0-9 ]{1,20})')
+        && request.resource.data.action in ['signup', 'tentative', 'absence']
+        && validTime(request.resource.data.clickedAt)
+        && request.resource.data.clickedAt <= request.time.toMillis() / 1000 + 86400
+        && request.resource.data.clickedAt >= request.time.toMillis() / 1000 - 259200
+        && request.resource.data.createdAt is number
+        // id = signup_<eventId>_<character: lower case, other bytes as hex>_<clickedAt>
+        && id.size() <= 160
+        && id.matches('signup_[0-9]{15,20}_[a-z0-9_]{2,110}_[0-9]{9,10}')
+        && id.matches('signup_' + request.resource.data.eventId + '_.*')
+        && id.matches('.*_' + string(request.resource.data.clickedAt));
       allow list, update, delete: if false;
     }
     // events the bot created (one per group and date); shown on the schedule page
@@ -191,6 +305,92 @@ service cloud.firestore {
         && request.resource.data.text is string && request.resource.data.text.size() <= 600
         && (!('gid' in request.resource.data) || (request.resource.data.gid is string && request.resource.data.gid.size() <= 20))
         && (!('version' in request.resource.data) || request.resource.data.version is int);
+      allow update, delete: if false;
+    }
+
+    // The Armory page (public, view only): one gear document per guild character, written by an officer's helper from
+    // what the addon collected. The id is the name in lower case with spaces as underscores; accents and other odd bytes
+    // are hex (checked by the helper, not here). The helper deletes the document of a member who opted out or left.
+    // Clean-up after a leaked officer key: revoke the key, then an admin deletes the documents with that uploaderUid.
+    match /armory/{character} {
+      allow read: if true;
+      allow create, update: if isOfficer()
+        && character.matches('[a-z0-9_]{2,72}')
+        // an update never replaces a newer report with an older one
+        && (resource == null || request.resource.data.reportedAt >= resource.data.reportedAt)
+        && request.resource.data.keys().hasOnly(['name', 'class', 'level', 'race', 'ilvl', 'items', 'profs',
+             'reportedAt', 'confirmedAt', 'storedAt', 'source', 'addonVersion', 'uploadedAt', 'uploaderUid'])
+        && request.resource.data.keys().hasAll(['name', 'class', 'level', 'race', 'ilvl', 'items', 'profs',
+             'reportedAt', 'confirmedAt', 'storedAt', 'source', 'addonVersion', 'uploadedAt', 'uploaderUid'])
+        && validName(request.resource.data.name)
+        // a plain-ASCII name must give exactly this id
+        && (!armoryKey(request.resource.data.name).matches('[a-z0-9_]+') || character == armoryKey(request.resource.data.name))
+        && (request.resource.data['class'] == '' || validClass(request.resource.data['class']))
+        && request.resource.data.level is int && request.resource.data.level >= 0 && request.resource.data.level <= 100
+        && boundedStr(request.resource.data, 'race', 0, 20)
+        && request.resource.data.ilvl is int && request.resource.data.ilvl >= 0 && request.resource.data.ilvl <= 1000
+        && gearSlotsOk(request.resource.data.items)
+        && profsOk(request.resource.data.profs)
+        && validTime(request.resource.data.reportedAt)
+        && validTime(request.resource.data.confirmedAt)
+        && validTime(request.resource.data.storedAt)
+        && validTime(request.resource.data.uploadedAt)
+        && request.resource.data.source == 'self'
+        && boundedStr(request.resource.data, 'addonVersion', 0, 12)
+        && request.resource.data.uploaderUid == request.auth.uid;
+      allow delete: if isOfficer();
+    }
+
+    // Loot awards, public: who got which item from which boss, and the winner's answer (`response`, e.g. need or greed).
+    // Votes, notes and the other players' answers are not uploaded, so there is no private loot collection. Written by an
+    // officer's helper; a record is sent again with a higher revision `rev` (1 to 1000) when the award changes (void, replaced).
+    // Never deleted. Clean-up after a leaked officer key: revoke the key, then an admin deletes
+    // or repairs the documents with that uploaderUid.
+    match /loot/{id} {
+      allow read: if true;
+      allow create: if isOfficer() && lootOk(id, request.resource.data);
+      allow update: if isOfficer() && lootOk(id, request.resource.data)
+        && request.resource.data.recordId == resource.data.recordId
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.rev > resource.data.rev;
+      allow delete: if false;
+    }
+
+
+    // Loot log: what happened in the loot council (awards, winner changes, undo, hand-over, officer-set answers, session
+    // start and end), shown on the audit page. Unlike `audit` it is written by an officer's helper over plain REST, which
+    // can't supply the server time or the key label, so it has its own collection. The id is ll_ + 32 hex characters
+    // derived from the event, so the same event reported by several officers' helpers is stored once (a second create
+    // answers 409 before the rules run). Officers only (names). Create only: no update, no delete.
+    // Clean-up after a leaked officer key: revoke the key, then an admin deletes the documents with that uploaderUid.
+    // free text of 0..60 characters: no control, format or zero-width characters, no |; / and - are fine
+    function logText(d, f, hi) {
+      return d[f] is string && d[f].size() <= hi && d[f].matches('[^\\p{C}\\p{Zl}\\p{Zp}|]*');
+    }
+    function lootLogOk(d) {
+      return d.keys().hasOnly(['t', 'sid', 'k', 'by', 'to', 'i', 'item', 'a', 'b', 'n', 'group', 'via', 'uploaderUid',
+             'uploadedAt'])
+        && d.keys().hasAll(['t', 'sid', 'k', 'by', 'uploaderUid', 'uploadedAt'])
+        && d.t is int && d.t >= 1700000000 && d.t <= request.time.toMillis() / 1000 + 86400
+        && boundedStr(d, 'sid', 1, 80)
+        && d.k is string && d.k.matches('[a-z_]{1,24}')
+        && validName(d.by)
+        && (!('to' in d) || validName(d.to))
+        && (!('via' in d) || validName(d.via))
+        && (!('i' in d) || (d.i is int && d.i >= 1 && d.i <= 100))
+        && (!('item' in d) || (d.item is int && d.item >= 1 && d.item <= 9999999))
+        && (!('a' in d) || logText(d, 'a', 60))
+        && (!('b' in d) || logText(d, 'b', 60))
+        && (!('n' in d) || (d.n is int && d.n >= 0 && d.n <= 1000000))
+        && (!('group' in d) || logText(d, 'group', 24))
+        && d.uploaderUid == request.auth.uid
+        && d.uploadedAt is int
+        && d.uploadedAt >= request.time.toMillis() / 1000 - 86400
+        && d.uploadedAt <= request.time.toMillis() / 1000 + 3600;
+    }
+    match /lootLog/{id} {
+      allow get, list: if isOfficer();
+      allow create: if isOfficer() && id.matches('ll_[0-9a-f]{32}') && lootLogOk(request.resource.data);
       allow update, delete: if false;
     }
 

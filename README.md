@@ -105,6 +105,15 @@ matching page and bot settings. Filter by area or officer, search, and download 
   officer's key (`tools/officer_keys.py`), the browser's sign-in and the server time, so entries can't be forged.
   A browser may read only the key document it unlocked with, to show and log that name.
 - Not logged: changes made with the service account (bot, `publish_guild.py`, `migrate_roster.py`, the Firebase console).
+## Rules for the helper app's uploads
+- `requests/signup_...`: an officer's helper may create a sign-up request (created in game, read by the bot); the id stops duplicates.
+- `armory/{character}` (public read) and `loot/{id}` (public read, a record only moves to a higher revision): officers write gear and loot awards.
+- If an officer key leaks: revoke it (`tools/officer_keys.py revoke`), then an admin deletes or repairs the armory and loot documents whose `uploaderUid` is that browser's uid. A leaked key can push a record's `rev` up to 1000, so recovery is: revoke the key, then an admin deletes that key's documents by `uploaderUid`. Attendance has no rule yet, so it stays closed.
+- `lootLog/{id}`: the loot council log, officers read and create only (no edits), written by the helper; shown on the audit page.
+- Test the rules locally (needs Java 21 and the Firebase CLI; uses only the demo project, never the live one): from the repo root run
+  `firebase emulators:exec --config firebase.emulator.json --only firestore --project demo-hysteria "node rules-test/run.js"`.
+  Every case is listed in `rules-tests.md`; the run prints PASS or FAIL per case and exits non-zero on a failure.
+
 ## Loot history
 `loot.html` (public, view only; linked as "Loot history" in the headers) lists the loot council awards recorded by the
 guild addon, newest first and grouped by raid night: item, winner, their answer (the button they picked, e.g. Need or
