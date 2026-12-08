@@ -37,6 +37,7 @@ spec `Holy`, action `signup`, clickedAt a minute ago, status `new`, createdAt a 
 | officer, officer 2 | create | the valid sign-up | allow |
 | officer 2 | create | same id again (REST documentId, or exists=false) | refused (409) |
 | officer 2 | upsert | same id again, plain PATCH | deny |
+| officer | create | the largest sign-up: 20-digit event id, 48-character name, 20-character spec; a 48-character accented name (long hex id) | allow |
 | officer | create | action `tentative`, `absence` | allow |
 | officer | create | action `absent`, `maybe`, `Signup` | deny |
 | officer | create | character `Élodie Marie`, id `signup_<event>_c389lodie_marie_<time>` | allow |
@@ -81,7 +82,9 @@ profession `{id, rank, max}`, times in range, source `self`, addonVersion `1.2.3
 | officer | create | id `Aldor`, `a`, `aldor-x`, 73 characters | deny |
 | officer | create | id with `/` | refused (400) |
 | officer | create | items slot `4` or `19`; item not `item:...`, a number, 201 characters; items a string or a list | deny |
-| officer | create | profs 7 entries; an entry that is a string, has an extra key, a string rank, a double rank; profs a map | deny |
+| officer | create | profs 7 entries; an entry that is a string, has an extra key or a missing key, a string, null, bool or double value (also two doubles adding up to an int); profs a map | deny |
+| officer | create | the largest document: 17 slots with the longest item, 6 professions, every text at its limit; also as an update; 17 short slots with 6 professions; empty items and profs | allow |
+| officer | create | 18 slots (a slot `4` next to the 17); one item with a `\|` in it, a number or an empty string among 17 good ones | deny |
 | officer | create | level 101, -1, a double; ilvl 1001; race 21 characters; class `DEATHKNIGHT` | deny |
 | officer | create | source `other`; uploaderUid of another user; time 5; addonVersion 13 characters; name with U+202E; extra key | deny |
 | officer | create | any one required key missing (14 cases) | deny |
@@ -109,6 +112,7 @@ replaced one item, uploaderUid = own uid.
 | officer | upsert | same id with rev 2 | allow |
 | officer | create | rev 15, 1000 | allow |
 | officer | create | rev 1001, 0, a double | deny |
+| officer | create | every field at its limit (200-character id, 120-character recordId, 100-character name, two 199-character replaced items); also as an update | allow |
 | officer | create | with `name` and `q`; without them; a 100-character name and q 0; q 7; a name with accents | allow |
 | officer | create | name of 101 characters, with a control character, a newline, U+0085 or `\|`; q 8, -1, `"3"`, a double; name a number or a list | deny |
 | officer | create | id `Loot_x`, `other_x`, `loot-x` | deny |
@@ -129,6 +133,7 @@ rules run (REST documentId); a plain upsert over it reaches the rules and gets 4
 | Who | Operation | Document | Expected |
 |---|---|---|---|
 | officer, officer 2 | create | the valid entry; or only t, sid, k, by, uploaderUid, uploadedAt | allow |
+| officer | create | every field at its limit (80-character sid, 24-character k, three 48-character names, 60-character a and b) | allow |
 | officer 2 | create | same id again | refused (409) |
 | officer | upsert, update, delete | existing entry | deny |
 | officer | get, list | entries | allow |

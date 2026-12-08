@@ -124,6 +124,14 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
     const s = signup({ character: nm });
     T('sign-up name: ' + n, 'off1', 'create', 'requests', s.id, s.data, D);
   }
+  {
+    const big = signup({ eventId: '9'.repeat(20), character: 'A'.repeat(48), spec: 'S'.repeat(20) });
+    const bid = `signup_${'9'.repeat(20)}_${'a'.repeat(48)}_${clicked}`;
+    T('sign-up maximal (20-digit event id, 48-character name, 20-character spec)', 'off1', 'create', 'requests', bid, big.data, A);
+    const hex = signup({ character: 'Aé'.repeat(24) });
+    T('sign-up 48-character accented name (hex id of 110 characters)', 'off1', 'create', 'requests',
+      `signup_${EV}_a${'c3a9'.repeat(24)}_${clicked}`, hex.data, A);
+  }
   for (const sp of ['-', 'Holy', 'Fire Mage']) {
     const s = signup({ spec: sp });
     T('sign-up spec ' + sp, 'off1', 'create', 'requests', s.id, s.data, A);
@@ -223,6 +231,36 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   T('armory create by other user', 'other', 'create', 'armory', 'aldor', armory({ uploaderUid: UIDS.other }), D);
   T('armory create by revoked key', 'revoked', 'create', 'armory', 'aldor', armory({ uploaderUid: UIDS.revoked }), D);
   T('armory create by anonymous', 'anon', 'create', 'armory', 'aldor', a, D);
+  // the largest document the helper can send: all 17 slots at the longest item, 6 professions, every text at its limit.
+  // (Rules stop after 1000 expressions; this once failed with "maximum of 1000 expressions to evaluate has been reached".)
+  {
+    const longItem = 'item:' + '1'.repeat(12) + ':1'.repeat(90);
+    const slots = {}; for (const k of [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]) slots[k] = longItem;
+    const profs = Array.from({ length: 6 }, (_, i) => ({ id: 100000 - i, rank: 1000, max: 1000 }));
+    const big = armory({ name: 'a'.repeat(48), level: 100, race: 'r'.repeat(20), ilvl: 1000, items: slots, profs,
+      reportedAt: 4000000000, confirmedAt: 4000000000, storedAt: 4000000000, uploadedAt: 4000000000, addonVersion: '1'.repeat(12) });
+    T('armory maximal document (17 slots, 6 professions, all texts at the limit)', 'off1', 'create', 'armory', 'a'.repeat(48), big, A);
+    T('armory maximal document, update over an older one', 'off1', 'update', 'armory', 'a'.repeat(48), big, A,
+      [['armory', 'a'.repeat(48), armory({ name: 'a'.repeat(48) })]]);
+    const shortSlots = {}; for (const k of Object.keys(slots)) shortSlots[k] = 'item:1';
+    T('armory 17 short slots with 6 professions', 'off1', 'create', 'armory', 'aldor', armory({ items: shortSlots, profs }), A);
+    T('armory empty items and empty profs', 'off1', 'create', 'armory', 'aldor', armory({ items: {}, profs: [] }), A);
+    T('armory one item of 186 characters', 'off1', 'create', 'armory', 'aldor', armory({ items: { 1: 'item:1' + ':1'.repeat(90) } }), A);
+    T('armory 18 slots', 'off1', 'create', 'armory', 'aldor', armory({ items: { ...slots, 4: 'item:1' } }), D);
+    T('armory one slot with a bad item among 17 good ones', 'off1', 'create', 'armory', 'aldor',
+      armory({ items: { ...shortSlots, 18: 'item:1|item:2' } }), D);
+    T('armory one slot with a number among good ones', 'off1', 'create', 'armory', 'aldor', armory({ items: { ...shortSlots, 18: 7 } }), D);
+    T('armory one slot with an empty string', 'off1', 'create', 'armory', 'aldor', armory({ items: { ...shortSlots, 18: '' } }), D);
+    T('armory 6 professions, the last one with a double rank', 'off1', 'create', 'armory', 'aldor',
+      armory({ profs: [...profs.slice(0, 5), { id: 1, rank: new Dbl(1.5), max: 1 }] }), D);
+    for (const [n, pr] of [['all strings', { id: 'a', rank: 'b', max: 'c' }], ['an id string', { id: '1', rank: 1, max: 1 }],
+      ['a null rank', { id: 1, rank: null, max: 1 }], ['a bool id', { id: true, rank: 1, max: 1 }],
+      ['two doubles that add up to an int', { id: new Dbl(0.5), rank: new Dbl(0.5), max: 1 }],
+      ['an unknown key instead of max', { id: 1, rank: 1, x: 1 }]]) {
+      T('armory profession with ' + n, 'off1', 'create', 'armory', 'aldor', armory({ profs: [pr] }), D);
+    }
+    T('armory profession with a missing key', 'off1', 'create', 'armory', 'aldor', armory({ profs: [{ id: 1, rank: 1 }] }), D);
+  }
   T('armory delete by officer', 'off1', 'delete', 'armory', 'aldor', null, A, pre);
   T('armory delete by other user', 'other', 'delete', 'armory', 'aldor', null, D, pre);
   T('armory delete by anonymous', 'anon', 'delete', 'armory', 'aldor', null, D, pre);
@@ -286,6 +324,17 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
     ['extra key votes', { votes: [] }], ['extra key notes', { notes: 'x' }], ['t out of range', { t: 5 }],
     ['recordId 121 characters', { recordId: 'r'.repeat(121) }]]) {
     T('loot: ' + n, 'off1', 'create', 'loot', LID, loot(o), D);
+  }
+  {
+    const full = loot({ recordId: 'r'.repeat(120), rev: 1000, sid: 's'.repeat(80), group: 'g'.repeat(24), gid: 'g'.repeat(20),
+      instance: 'i'.repeat(60), boss: 'b'.repeat(60), item: 'item:' + '1'.repeat(12) + ':1'.repeat(90), itemID: 9999999,
+      winner: 'w'.repeat(48), response: 'r'.repeat(16), rcode: 5, reason: 'x'.repeat(40), owner: 'o'.repeat(48), method: 'manual',
+      given: 4000000000, void: true, replaced: ['item:' + '1'.repeat(194), 'item:' + '1'.repeat(194)], name: 'n'.repeat(100), q: 7,
+      t: 4000000000, uploadedAt: 4000000000 });
+    const BID = 'loot_' + 'a'.repeat(195);
+    T('loot maximal record (every field at its limit, 200-character id)', 'off1', 'create', 'loot', BID, full, A);
+    T('loot maximal record, update', 'off1', 'update', 'loot', BID, full, A,
+      [['loot', BID, { ...full, rev: 999 }]]);
   }
   T('loot delete by officer', 'off1', 'delete', 'loot', LID, null, D, pre);
   T('loot create by other user', 'other', 'create', 'loot', LID, loot({ uploaderUid: UIDS.other }), D);
@@ -351,6 +400,9 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   }
   T('lootLog unknown kind with upper case', 'off1', 'create', 'lootLog', LL, ll({ k: 'Autoaward' }), D);
   T('lootLog kind rules with b of 61 characters', 'off1', 'create', 'lootLog', LL, ll({ k: 'rules', sid: '-', b: 'b'.repeat(61) }), D);
+  T('lootLog maximal entry (every field at its limit)', 'off1', 'create', 'lootLog', LL,
+    ll({ sid: 's'.repeat(80), k: 'a_'.repeat(12), by: 'b'.repeat(48), to: 't'.repeat(48), via: 'v'.repeat(48), i: 100, item: 9999999,
+      a: 'a'.repeat(60), b: 'b'.repeat(60), n: 1000000, group: 'g'.repeat(24) }), A);
   for (const k of ['t', 'sid', 'k', 'by', 'uploaderUid', 'uploadedAt']) T('lootLog missing ' + k, 'off1', 'create', 'lootLog', LL, without(ll(), k), D);
 }
 
