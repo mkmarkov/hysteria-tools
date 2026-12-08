@@ -1,6 +1,6 @@
 # Rules tests (helper uploads)
 
-`rules-test/run.js` runs every case below against the local Firestore emulator (282 cases, all passing at the time of
+`rules-test/run.js` runs every case below against the local Firestore emulator (312 cases, all passing at the time of
 writing). It uses only the demo project `demo-hysteria` and made-up keys and names; it never touches the live project.
 
 ```
