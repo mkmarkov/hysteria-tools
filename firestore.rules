@@ -128,8 +128,7 @@ service cloud.firestore {
     // or double space
     function validName(s) {
       return s is string && s.size() >= 2 && s.size() <= 48
-        && s.matches('[^\\p{C}\\p{Zl}\\p{Zp}/|-]+')
-        && !s.matches(' .*') && !s.matches('.* ') && !s.matches('.*  .*');
+        && s.matches('[^\\p{C}\\p{Zl}\\p{Zp}/| -]+( [^\\p{C}\\p{Zl}\\p{Zp}/| -]+)*');
     }
     // whole seconds since 1970, in the range the addon uses (2020 to 2096)
     function validTime(t) {
@@ -139,29 +138,25 @@ service cloud.firestore {
     function validItem(s) {
       return s is string && s.size() <= 200 && s.matches('item:-?[0-9]+[0-9:-]*');
     }
-    function slotOk(m, k) {
-      return !(k in m) || validItem(m[k]);
-    }
-    // the Armory's gear map: at most the 17 equipment slots, each one an item
+    // the Armory's gear map: at most the 17 equipment slots the helper sends, each one an item. Rules stop after 1000
+    // expressions and a check per slot is too many for 17 slots, so the values are joined into one text and matched
+    // once: items separated by |, each at most 200 characters (a value that is not a string makes the join fail)
     function gearSlotsOk(m) {
-      return m is map && m.size() <= 17
-        && m.keys().hasOnly(['1', '2', '3', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18'])
-        && slotOk(m, '1') && slotOk(m, '2') && slotOk(m, '3') && slotOk(m, '5') && slotOk(m, '6') && slotOk(m, '7')
-        && slotOk(m, '8') && slotOk(m, '9') && slotOk(m, '10') && slotOk(m, '11') && slotOk(m, '12')
-        && slotOk(m, '13') && slotOk(m, '14') && slotOk(m, '15') && slotOk(m, '16') && slotOk(m, '17')
-        && slotOk(m, '18');
+      return m is map
+        && m.keys().join(',').matches('(([1-35-9]|1[0-8])(,([1-35-9]|1[0-8])){0,16})?')
+        && m.values().join('|').matches('(item:-?[0-9]{1,12}[0-9:-]{0,180}([|]item:-?[0-9]{1,12}[0-9:-]{0,180}){0,16})?');
     }
-    // entry i of the profession list (if there is one): a map of exactly id, rank, max, all ints
-    function profOk(l, i) {
-      return l.size() <= i
-        || (l[i] is map && l[i].keys().hasOnly(['id', 'rank', 'max']) && l[i].keys().hasAll(['id', 'rank', 'max'])
-            && l[i]['id'] is int && l[i]['id'] >= 1 && l[i]['id'] <= 100000
-            && l[i]['rank'] is int && l[i]['rank'] >= 0 && l[i]['rank'] <= 1000
-            && l[i]['max'] is int && l[i]['max'] >= 0 && l[i]['max'] <= 1000);
+    // one profession: no keys but id, rank, max; and all three there, as ints: the sum is an int only if each one is an
+    // int (a string or a double gives another type, a missing or null one makes the rules fail, which is a deny).
+    // No ranges: each check costs expressions, and rules stop after 1000
+    function profOk(p) {
+      return p.keys().hasOnly(['id', 'rank', 'max']) && (p.id + p.rank + p.max) is int;
     }
+    // up to 6 professions and secondary skills
     function profsOk(l) {
       return l is list && l.size() <= 6
-        && profOk(l, 0) && profOk(l, 1) && profOk(l, 2) && profOk(l, 3) && profOk(l, 4) && profOk(l, 5);
+        && (l.size() < 1 || profOk(l[0])) && (l.size() < 2 || profOk(l[1])) && (l.size() < 3 || profOk(l[2]))
+        && (l.size() < 4 || profOk(l[3])) && (l.size() < 5 || profOk(l[4])) && (l.size() < 6 || profOk(l[5]));
     }
     // up to two replaced items
     function replacedOk(l) {
@@ -176,33 +171,62 @@ service cloud.firestore {
     function armoryKey(name) {
       return name.lower().replace(' ', '_');
     }
+    // the whole Armory document (d is passed in so the data path is read once; rules stop after 1000 expressions, so the
+    // checks are kept few: no other keys (a missing one fails below, where it is read), ranges only where they matter)
+    function armoryOk(character, d) {
+      let key = armoryKey(d.name);
+      return character.matches('[a-z0-9_]{2,72}')
+        && d.keys().hasOnly(['name', 'class', 'level', 'race', 'ilvl', 'items', 'profs',
+             'reportedAt', 'confirmedAt', 'storedAt', 'source', 'addonVersion', 'uploadedAt', 'uploaderUid'])
+        && validName(d.name)
+        // a plain-ASCII name must give exactly this id
+        && (!key.matches('[a-z0-9_]+') || character == key)
+        && (d['class'] == '' || validClass(d['class']))
+        && d.level is int && d.level >= 0 && d.level <= 100
+        && boundedStr(d, 'race', 0, 20)
+        && d.ilvl is int && d.ilvl >= 0 && d.ilvl <= 1000
+        && gearSlotsOk(d.items)
+        && profsOk(d.profs)
+        && validTime(d.reportedAt) && validTime(d.uploadedAt)
+        && (d.confirmedAt + d.storedAt) is int && d.confirmedAt >= 1600000000 && d.storedAt >= 1600000000
+        && d.confirmedAt <= 4000000000 && d.storedAt <= 4000000000
+        && d.source == 'self'
+        && boundedStr(d, 'addonVersion', 0, 12)
+        && d.uploaderUid == request.auth.uid;
+    }
+    // A loot record. Rules stop after 1000 expressions, so the checks are few: an optional text is checked with one
+    // regex on d.get(field, '') (matches() fails on a value that is not a string), and the int fields are type-checked
+    // together (the sum is an int only if every part is an int). Required fields are read below, so a missing one fails.
     function lootOk(id, d) {
-      return id.size() <= 200 && id.matches('loot_[a-z0-9_]+')
+      let itemID = d.get('itemID', 0);
+      let rcode = d.get('rcode', 0);
+      let q = d.get('q', 0);
+      return id.matches('loot_[a-z0-9_]{1,195}')
         && d.keys().hasOnly(['recordId', 'rev', 't', 'sid', 'group', 'gid', 'instance', 'boss', 'item', 'itemID',
              'winner', 'response', 'rcode', 'reason', 'owner', 'method', 'given', 'void', 'replaced',
              'name', 'q', 'uploadedAt', 'uploaderUid'])
-        && d.keys().hasAll(['recordId', 'rev', 't', 'winner', 'owner', 'uploadedAt', 'uploaderUid'])
-        && boundedStr(d, 'recordId', 1, 120)
-        && d.rev is int && d.rev >= 1 && d.rev <= 1000
+        && d.recordId.matches('(?s).{1,120}')
+        && (d.rev + itemID + rcode + q) is int
+        && d.rev >= 1 && d.rev <= 1000
+        && itemID >= 0 && itemID <= 9999999
+        && rcode >= 0 && rcode <= 5
+        && q >= 0 && q <= 7
         && validTime(d.t) && validTime(d.uploadedAt)
         && validName(d.winner) && validName(d.owner)
         && d.uploaderUid == request.auth.uid
-        && (!('sid' in d) || boundedStr(d, 'sid', 0, 80))
-        && (!('group' in d) || boundedStr(d, 'group', 0, 24))
-        && (!('gid' in d) || boundedStr(d, 'gid', 0, 20))
-        && (!('instance' in d) || boundedStr(d, 'instance', 0, 60))
-        && (!('boss' in d) || boundedStr(d, 'boss', 0, 60))
-        && (!('item' in d) || d.item == '' || validItem(d.item))
-        && (!('itemID' in d) || (d.itemID is int && d.itemID >= 0 && d.itemID <= 9999999))
-        && (!('response' in d) || boundedStr(d, 'response', 0, 16))
-        && (!('rcode' in d) || (d.rcode is int && d.rcode >= 0 && d.rcode <= 5))
-        && (!('reason' in d) || boundedStr(d, 'reason', 0, 40))
-        && (!('method' in d) || d.method in ['', 'ML', 'trade', 'manual'])
+        && d.get('sid', '').matches('(?s).{0,80}')
+        && d.get('group', '').matches('(?s).{0,24}')
+        && d.get('gid', '').matches('(?s).{0,20}')
+        && d.get('instance', '').matches('(?s).{0,60}')
+        && d.get('boss', '').matches('(?s).{0,60}')
+        && d.get('item', '').matches('(item:-?[0-9]{1,12}[0-9:-]{0,180})?')
+        && d.get('response', '').matches('(?s).{0,16}')
+        && d.get('reason', '').matches('(?s).{0,40}')
+        && d.get('method', '') in ['', 'ML', 'trade', 'manual']
         && (!('given' in d) || d.given == 0 || validTime(d.given))
-        && (!('void' in d) || d['void'] is bool)
+        && d.get('void', false) is bool
         && (!('replaced' in d) || replacedOk(d.replaced))
-        && (!('name' in d) || (boundedStr(d, 'name', 0, 100) && d.name.matches('[^\\p{C}\\p{Zl}\\p{Zp}|]*')))
-        && (!('q' in d) || (d.q is int && d.q >= 0 && d.q <= 7));
+        && d.get('name', '').matches('[^\\p{C}\\p{Zl}\\p{Zp}|]{0,100}');
     }
 
     // Raid schedule (schedule.html): officers ask the bot to create or delete a group's Raid-Helper event for one date,
@@ -315,29 +339,9 @@ service cloud.firestore {
     match /armory/{character} {
       allow read: if true;
       allow create, update: if isOfficer()
-        && character.matches('[a-z0-9_]{2,72}')
         // an update never replaces a newer report with an older one
         && (resource == null || request.resource.data.reportedAt >= resource.data.reportedAt)
-        && request.resource.data.keys().hasOnly(['name', 'class', 'level', 'race', 'ilvl', 'items', 'profs',
-             'reportedAt', 'confirmedAt', 'storedAt', 'source', 'addonVersion', 'uploadedAt', 'uploaderUid'])
-        && request.resource.data.keys().hasAll(['name', 'class', 'level', 'race', 'ilvl', 'items', 'profs',
-             'reportedAt', 'confirmedAt', 'storedAt', 'source', 'addonVersion', 'uploadedAt', 'uploaderUid'])
-        && validName(request.resource.data.name)
-        // a plain-ASCII name must give exactly this id
-        && (!armoryKey(request.resource.data.name).matches('[a-z0-9_]+') || character == armoryKey(request.resource.data.name))
-        && (request.resource.data['class'] == '' || validClass(request.resource.data['class']))
-        && request.resource.data.level is int && request.resource.data.level >= 0 && request.resource.data.level <= 100
-        && boundedStr(request.resource.data, 'race', 0, 20)
-        && request.resource.data.ilvl is int && request.resource.data.ilvl >= 0 && request.resource.data.ilvl <= 1000
-        && gearSlotsOk(request.resource.data.items)
-        && profsOk(request.resource.data.profs)
-        && validTime(request.resource.data.reportedAt)
-        && validTime(request.resource.data.confirmedAt)
-        && validTime(request.resource.data.storedAt)
-        && validTime(request.resource.data.uploadedAt)
-        && request.resource.data.source == 'self'
-        && boundedStr(request.resource.data, 'addonVersion', 0, 12)
-        && request.resource.data.uploaderUid == request.auth.uid;
+        && armoryOk(character, request.resource.data);
       allow delete: if isOfficer();
     }
 
