@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hysteria · Loot history</title>
+<link rel="stylesheet" href="nav.css?v=3">
+<script src="nav.js?v=3" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2b303b; --text:#e6e6e6; --muted:#8b93a3;
+  --gold:#e8c46a; --danger:#e5605b; --ok:#5fbf77; --warn:#ffb35c; --accent:#6aa6ff;
+  --Warrior:#C69B6D; --Warlock:#8788EE; --Mage:#3FC7EB; --Priest:#FFFFFF; --Druid:#FF7C0A;
+  --Shaman:#0070DD; --Paladin:#F48CBA; --Rogue:#FFF468; --Hunter:#AAD372; --Unknown:#a3a9b5;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button:hover{border-color:#4a5262}
+button:disabled{opacity:.5;cursor:default}
+select,input{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+a{color:#8fb8ff}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
+h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
+.spacer{flex:1}
+.small{font-size:12px;color:var(--muted)}
+main{max-width:1040px;margin:0 auto;padding:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:12px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px}
+.filters input[type=search]{flex:1;min-width:180px}
+.filters label{display:flex;gap:5px;align-items:center;font-size:13px;color:var(--muted);cursor:pointer}
+.night{padding:9px 14px 5px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.night:first-child{border-top:none}
+.night b{font-family:Cinzel,serif;color:var(--gold)}
+.e{display:grid;grid-template-columns:52px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr);gap:10px;align-items:baseline;padding:5px 14px;border-bottom:1px solid #20242d}
+.e:last-child{border-bottom:none}
+.e .t{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.e .item{overflow-wrap:anywhere}
+.e .item a{color:#8fb8ff;text-decoration:none}
+.e .item a:hover{text-decoration:underline}
+.e .rep{display:block;font-size:12px;color:var(--muted)}
+.e .win{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.e .win:hover{text-decoration:underline}
+.e .ans,.e .boss{color:var(--muted);overflow-wrap:anywhere}
+.e.other .item a,.e.other .win{opacity:.6}
+.tag{font-size:11px;padding:0 6px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;text-decoration:none;display:inline-block}
+.tag.need{color:var(--ok);border-color:#2f6b40}.tag.off{color:var(--accent);border-color:#3d5687}
+.tag.de{color:#d29bff;border-color:#5a3d7a}
+.tag.wait{color:var(--warn);border-color:#6b4a23}
+.msg{max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
+.foot{display:flex;gap:10px;align-items:center;justify-content:center;padding:12px}
+.banner{padding:10px 14px;border-radius:8px;margin-bottom:12px;border:1px solid;background:#2b1e1e;border-color:#6b2f2f;color:#ffd0cc}
+.who{padding:10px 14px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+@media (max-width:760px){.e{grid-template-columns:46px minmax(0,1fr) minmax(0,1fr)}.e .item{grid-column:2/-1}
+  .e .win{grid-column:2}.e .ans{grid-column:3}.e .boss{grid-column:2/-1}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Hysteria · Loot history</h1>
+  <span class="small" id="count"></span>
+  <span class="spacer"></span>
+</header>
+<main id="app"><div class="msg">Loading…</div></main>
+
+<script type="module">
+// Public, view-only list of loot council awards. The guild addon records each award in game; an officer's
+// Hysteria Helper uploads them to Firestore loot/{id} (one document per award, sent again with a higher `rev` when it
+// changes; a taken-back award is a revision with void: true and isn't shown). Votes and notes are never uploaded. Newest first, grouped by raid night (the loot session `sid`).
+// Filters work on the loaded awards; "Load older" fetches the next page.
+import { firebaseConfig } from "./firebase-config.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, query, orderBy, limit, startAfter, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "value") n.value = v;
+    else if (k === "checked") n.checked = !!v;
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+};
+
+const PAGE = 400;
+// Award reasons for items nobody wears (the winner is the disenchanter or the bank character): hidden unless asked for.
+const OTHER_REASONS = new Set(["disenchant", "bank"]);
+// `response` is the text of the button the winner picked (each session has its own buttons; rcode is only its position,
+// 1 = the first button). Where an item id links to. An award may carry the item's `name` and quality `q` (added
+// later, so older awards lack them): then the link shows the name in its quality colour, otherwise the item id.
+const ITEM_URL = id => `https://www.wowhead.com/classic/item=${id}`;
+const ITEM_NAMES = {}; // itemID -> {n, q}, learned from the loaded awards (also names a replaced item seen elsewhere)
+const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
+
+let db = null, AWARDS = [], lastDoc = null, full = false, err = "", loading = false;
+let GROUPS = {}, CLASS = {}; // gid -> group name (rosters/main), lower-case name -> class (guild/roster)
+const F = {gid: "", boss: "", winner: "", q: "", other: false};
+
+const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const toDate = t => new Date(t * 1000);
+const dayText = d => d.toLocaleDateString(undefined, {weekday: "short", year: "numeric", month: "short", day: "numeric"});
+const hhmm = d => d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"});
+const itemId = a => a.itemID || Number((/^item:(\d+)/.exec(a.item || "") || [])[1]) || 0;
+const itemName = id => (ITEM_NAMES[id] && ITEM_NAMES[id].n) || (id ? `Item ${id}` : "Unknown item");
+const itemLink = id => el("a", {href: ITEM_URL(id), target: "_blank", rel: "noopener",
+  style: ITEM_NAMES[id] && QUALITY[ITEM_NAMES[id].q] ? `color:${QUALITY[ITEM_NAMES[id].q]}` : null}, itemName(id));
+const groupName = a => (a.gid && GROUPS[a.gid]) || a.group || (a.gid ? "Former group" : "");
+const isOther = a => OTHER_REASONS.has(fold(a.reason));
+const clsOf = name => CLASS[fold(name)] || "Unknown";
+
+// One award as the page uses it, or null when the document isn't usable.
+function clean(id, d) {
+  if (!d || typeof d.t !== "number" || typeof d.winner !== "string" || !d.winner) return null;
+  const str = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
+  const iid = Number.isInteger(d.itemID) && d.itemID > 0 ? d.itemID : Number((/^item:(\d+)/.exec(str(d.item, 200)) || [])[1]) || 0;
+  if (iid && typeof d.name === "string" && d.name.trim())
+    ITEM_NAMES[iid] = {n: d.name.trim().slice(0, 100), q: Number.isInteger(d.q) && d.q >= 0 && d.q <= 7 ? d.q : null};
+  return {id, t: d.t, sid: str(d.sid, 80), gid: str(d.gid, 20), group: str(d.group, 24), instance: str(d.instance, 60),
+    boss: str(d.boss, 60), item: str(d.item, 200), itemID: Number.isInteger(d.itemID) ? d.itemID : 0, winner: d.winner.slice(0, 40),
+    response: str(d.response, 16), rcode: Number.isInteger(d.rcode) ? d.rcode : 0, reason: str(d.reason, 40),
+    method: str(d.method, 10), given: Number.isInteger(d.given) ? d.given : 0, void: d.void === true,
+    replaced: Array.isArray(d.replaced) ? d.replaced.filter(x => typeof x === "string").slice(0, 2) : []};
+}
+
+async function loadMore() {
+  if (loading || full) return;
+  loading = true; render();
+  try {
+    const q = lastDoc ? query(collection(db, "loot"), orderBy("t", "desc"), startAfter(lastDoc), limit(PAGE))
+                      : query(collection(db, "loot"), orderBy("t", "desc"), limit(PAGE));
+    const snap = await getDocs(q);
+    if (preview) return;
+    for (const d of snap.docs) { const a = clean(d.id, d.data()); if (a) AWARDS.push(a); }
+    if (snap.docs.length) lastDoc = snap.docs[snap.docs.length - 1];
+    full = snap.size < PAGE; err = "";
+  } catch (e) {
+    if (preview) return;
+    err = e.code === "permission-denied" ? "The loot history can't be read yet: its Firestore rules aren't published." : "Could not load: " + e.message;
+  }
+  loading = false; render();
+}
+
+async function loadNames() {
+  // group names and character classes are nice to have; the list works without them
+  const [r, g] = await Promise.allSettled([getDoc(doc(db, "rosters", "main")), getDoc(doc(db, "guild", "roster"))]);
+  if (r.status === "fulfilled" && r.value.exists()) setGroups(r.value.data());
+  if (g.status === "fulfilled" && g.value.exists()) setGuild(g.value.data());
+}
+const setGroups = d => { GROUPS = {}; for (const gr of (d && d.state && d.state.groups) || []) GROUPS[gr.id] = gr.name; };
+const setGuild = d => { CLASS = {}; for (const c of (d && d.chars) || []) if (c && c.n) CLASS[fold(c.n)] = c.c || "Unknown"; };
+
+function filtered() {
+  const q = fold(F.q.trim());
+  return AWARDS.filter(a => !a.void && (F.other || !isOther(a))
+    && (!F.gid || (a.gid || "group:" + a.group) === F.gid)
+    && (!F.boss || a.boss === F.boss)
+    && (!F.winner || fold(a.winner) === fold(F.winner))
+    && (!q || fold(`${a.winner} ${itemName(itemId(a))} ${itemId(a)} ${a.boss} ${a.instance} ${groupName(a)} ${a.response} ${a.reason}`).includes(q)));
+}
+
+function answerTag(a) {
+  if (isOther(a)) return el("span", {class: "tag de"}, a.reason);
+  const kids = [];
+  if (a.response) kids.push(el("span", {class: "tag " + (a.rcode === 1 ? "need" : "off")}, a.response));
+  if (a.reason) kids.push(" ", a.reason);
+  if (!a.given) kids.push(" ", el("span", {class: "tag wait", title: "Not handed over yet (or not confirmed)"}, "pending"));
+  return kids;
+}
+
+function csv(rows) {
+  const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const head = ["time", "raid group", "instance", "boss", "item id", "item", "winner", "answer", "reason"];
+  const lines = [head.map(cell).join(",")].concat(rows.map(a => [toDate(a.t).toISOString(), groupName(a), a.instance, a.boss,
+    itemId(a) || "", itemName(itemId(a)), a.winner, a.response, a.reason].map(cell).join(",")));
+  const link = el("a", {href: URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], {type: "text/csv"})),
+    download: `hysteria-loot-${new Date().toISOString().slice(0, 10)}.csv`});
+  link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+// awards of one raid night: same session, or (no session id) same group and day
+const nightKey = a => a.sid || `${a.gid || a.group}|${toDate(a.t).toDateString()}`;
+
+function render() {
+  const rows = filtered();
+  const visible = AWARDS.filter(a => !a.void);
+  $("#count").textContent = visible.length ? `${rows.length} shown · ${visible.length} awards loaded${full ? "" : "+"}` : "";
+
+  const opt = (key, all, pairs) => el("select", {onchange: e => { F[key] = e.target.value; render(); }},
+    el("option", {value: ""}, all), pairs.map(([v, l]) => { const o = el("option", {value: v}, l); o.selected = F[key] === v; return o; }));
+  const groups = new Map();
+  for (const a of AWARDS) { const k = a.gid || "group:" + a.group; if (!groups.has(k)) groups.set(k, groupName(a) || "No group"); }
+  const bosses = [...new Set(AWARDS.map(a => a.boss).filter(Boolean))].sort((x, y) => x.localeCompare(y));
+  const search = el("input", {type: "search", placeholder: "Search items, players, bosses…", value: F.q,
+    oninput: e => { F.q = e.target.value; const pos = e.target.selectionStart; render(); const s = $("#q"); s.focus(); s.setSelectionRange(pos, pos); }});
+  search.id = "q";
+  const check = (key, text, title) => el("label", {title}, el("input", {type: "checkbox", checked: F[key],
+    onchange: e => { F[key] = e.target.checked; render(); }}), text);
+  const filters = el("section", {class: "panel"}, el("div", {class: "filters"},
+    search,
+    opt("gid", "All raid groups", [...groups].sort((x, y) => x[1].localeCompare(y[1]))),
+    opt("boss", "All bosses", bosses.map(b => [b, b])),
+    check("other", "Disenchant / bank", "Show items given to the disenchanter or the guild bank"),
+    el("button", {disabled: !rows.length, title: "Download the awards shown as a spreadsheet (CSV)", onclick: () => csv(rows)}, "Download CSV")));
+
+  const parts = [];
+  if (err) parts.push(el("div", {class: "banner"}, err));
+  parts.push(filters);
+
+  if (F.winner) {
+    const mine = rows.filter(a => !isOther(a));
+    parts.push(el("section", {class: "panel who"},
+      el("b", {style: `color:var(--${clsOf(F.winner)})`}, F.winner),
+      el("span", {class: "small"}, `${mine.length} item${mine.length === 1 ? "" : "s"} in the loaded history`),
+      el("span", {class: "spacer"}),
+      el("button", {onclick: () => { F.winner = ""; render(); }}, "Show everyone")));
+  }
+
+  const list = el("section", {class: "panel"});
+  let night = null;
+  for (let i = 0; i < rows.length; i++) {
+    const a = rows[i], d = toDate(a.t), k = nightKey(a);
+    if (k !== night) {
+      night = k;
+      let n = 0; for (let j = i; j < rows.length && nightKey(rows[j]) === k; j++) n++;
+      const where = [...new Set(rows.slice(i, i + n).map(x => x.instance).filter(Boolean))].join(", ");
+      list.append(el("div", {class: "night"}, el("b", {}, dayText(d)),
+        groupName(a) ? el("span", {}, groupName(a)) : null,
+        where ? el("span", {class: "small"}, where) : null,
+        el("span", {class: "small"}, `${n} item${n === 1 ? "" : "s"}`)));
+    }
+    const id = itemId(a);
+    const rep = a.replaced.map(s => itemId({item: s})).filter(Boolean);
+    list.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: d.toLocaleString()},
+      el("span", {class: "t"}, hhmm(d)),
+      el("span", {class: "item"},
+        id ? itemLink(id) : itemName(0),
+        rep.length ? el("span", {class: "rep"}, "replaces ", rep.map((r, j) => [j ? ", " : "",
+          itemLink(r)])) : null),
+      el("span", {class: "win", style: `color:var(--${clsOf(a.winner)})`, title: `Show everything ${a.winner} got`,
+        onclick: () => { F.winner = a.winner; render(); scrollTo(0, 0); }}, a.winner),
+      el("span", {class: "ans"}, answerTag(a)),
+      el("span", {class: "boss"}, a.boss || a.instance || "")));
+  }
+  if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"},
+    err ? "" : loading ? "Loading…" : AWARDS.length ? "No award matches the filters." : "No loot recorded yet. Awards from the guild addon's loot council show up here."));
+  parts.push(list);
+
+  parts.push(el("div", {class: "foot"},
+    full ? el("span", {class: "small"}, AWARDS.length ? "That's everything." : "")
+         : el("button", {disabled: loading, onclick: loadMore}, loading ? "Loading…" : err ? "Try again" : AWARDS.length ? `Load ${PAGE} older` : "Load")));
+  $("#app").replaceChildren(...parts);
+}
+
+let preview = false;
+const app = initializeApp(firebaseConfig);
+db = getFirestore(app);
+loadNames().then(() => { if (!preview) render(); });
+loadMore();
+
+// local testing with sample data (no Firestore):
+//   lootPreview({loot: [<loot documents, each with an id>], roster: <rosters/main document>, guild: <guild/roster document>})
+window.lootPreview = ({loot = [], roster = null, guild = null} = {}) => {
+  preview = true;
+  if (roster) setGroups(roster);
+  if (guild) setGuild(guild);
+  AWARDS = loot.map((d, i) => clean(d.id || "p" + i, d)).filter(Boolean).sort((x, y) => y.t - x.t);
+  full = true; err = ""; loading = false;
+  render();
+};
+</script>
+</body>
+</html>

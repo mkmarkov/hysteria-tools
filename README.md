@@ -43,6 +43,20 @@ D:\Work\hysteria-bot\.venv\Scripts\python tools/publish_guild.py --env-file D:\W
 It writes Firestore `guild/roster` (public: name, class, level, rank, an alt's main and the matched Discord name; never
 notes or Discord IDs) and lists the Alt-rank characters whose officer note names no main. `--dry-run` checks first.
 
+**Officers can update the list without the scripts** (group dashboard → Roster → "⟳ Player list", or the same button
+in the matching page's header once unlocked; the code is shared in `docs/players.js`): in game `/hys export`,
+then `/hys json`, copy the text and paste it. The page builds the list the way `publish_guild.py` does (an Alt's main from
+its officer note, then its public note, then a firm Discord link; else it keeps the main it had), shows what changes
+(new, gone, levels, ranks, alts) and saves `guild/roster` with an audit entry. Notes never leave the browser. Discord
+names (`d`, `k`) are kept for characters already on the list; new characters get theirs at the next Discord sync.
+Needs the `guild` rule in `firestore.rules` (officers may write `guild/roster`).
+
+**Discord names from the site** (same dialog, "⟳ Sync Discord names"): sends a `guild_sync` request to the bot, which
+matches the list to the Discord server with the addon's own `tools/align.py` (checked matches, the nickname rule for new
+characters, officers' links from the matching page), then writes the Discord names on `guild/roster` and the matching
+page's document (hysteria-bot README → "Discord names on the player list"). The bot must be running on the PC with the
+addon. In-game `MATCHED` officer notes still come from the local run above.
+
 **Linking on the matching page** (`docs/matching.html`, opened with its secret link): an officer who unlocked on the
 roster page links a character to a Discord name with 🔗, or clicks a name under "Discord, no character". "Not linked"
 blocks automatic links; "Remove officer link" goes back to them. Each one is a Firestore `linkEdits/{character, lower
@@ -100,9 +114,46 @@ matching page and bot settings. Filter by area or officer, search, and download 
   `firebase emulators:exec --config firebase.emulator.json --only firestore --project demo-hysteria "node rules-test/run.js"`.
   Every case is listed in `rules-tests.md`; the run prints PASS or FAIL per case and exits non-zero on a failure.
 
+## Loot history
+`loot.html` (public, view only; linked as "Loot history" in the headers) lists the loot council awards recorded by the
+guild addon, newest first and grouped by raid night: item, winner, their answer (the button they picked, e.g. Need or
+Off spec, or an award label such as Free roll), boss and raid group. Filters: search, raid group, boss; click a winner to
+see everything they got; CSV download. Disenchant and Bank awards are hidden unless "Disenchant / bank" is ticked, and
+taken-back awards are never shown. An officer's Hysteria Helper uploads the awards to Firestore `loot/{id}` (the rules
+come with the addon's pull request). Items link to Wowhead Classic and show their name in
+its quality colour when the award carries `name` and `q` (requested from the addon; older awards show the item id). Local test without Firestore: `lootPreview({loot: [...], roster, guild})` in the browser console.
+
+## Group dashboard
+`group.html?g=<group id>` shows one raid group on one page (pick the group at the top; links under the header
+jump to each section). On wide screens it is two columns that stack on their own: overview and roster on the left, loot
+and schedule (and activity) on the right, so a short section leaves no gap:
+- **Overview**: raid size, bench, tanks / healers / DPS, classes, raid leader, the next raids and their Discord events,
+  buffs and debuffs covered or missing.
+- **Roster**: members by role and bench; officers change spec, set the leader, move between raid and bench or to another
+  group, remove; add guild characters (one already in another group is moved); rename, raid size, clear; copy as text.
+- **Schedule**: raid days, start time, event title / channel / description, pictures; create or delete the Raid-Helper
+  event per date and check sign-ups / send reminders (through the bot).
+- **Loot**: the group's awards from the guild addon (view only) and items per player.
+- **Activity** (officers): the group's entries in the audit log.
+
+Officers unlock on the page itself. It saves exactly what the roster and schedule pages save (same roster
+transaction, backup and audit entry; same bot requests), so it needs no new Firestore rules. Its roster, schedule
+and loot code are copies of the code in `index.html`, `schedule.html` and `loot.html` (those pages link to it from
+their header, "Group dashboard"); a later step can move the shared parts into one module. Local test without Firestore:
+`groupPreview({roster, guild, events, loot, audit, officer: true, gid})` in the browser console (edits stay
+on the page; nothing is sent to the bot).
+
+Test mode when served locally (`localhost` / `127.0.0.1` only): Officer unlock with the key `local` lets you edit a copy
+of the live data. Nothing is saved or sent to the bot; the Activity section lists your test edits; reload to start
+over. On the live site that key is just a wrong key (it is checked against the page's address, and it never signs in).
+
 ## Files
 - `docs/index.html` – the app (UI)
 - `docs/schedule.html` – per-group raid days, event picture and Discord channel
+- `docs/group.html` – the group dashboard (one raid group: overview, roster, schedule, loot, activity)
+- `docs/loot.html` – the loot history page (awards uploaded from the guild addon)
+- `docs/help.html` – the officer guide (every page's features, how-tos, what's new; "Officer guide" in the
+  Pages menu, `docs/nav.js`). Update it with every feature change: its section, and a dated line under "What's new"
 - `docs/audit.html`, `docs/audit.js` – the audit log page, and the entries every page writes with its changes
 - `docs/ops.js` – roster rules (assign, move, leaders, specs…); every change runs in a Firestore transaction
 - `docs/firebase-config.js` – Firebase web config (public by design)

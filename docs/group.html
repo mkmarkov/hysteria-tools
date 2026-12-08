@@ -1,0 +1,1203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hysteria · Group dashboard</title>
+<link rel="stylesheet" href="nav.css?v=3">
+<script src="nav.js?v=3" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2b303b; --text:#e6e6e6; --muted:#8b93a3;
+  --gold:#e8c46a; --danger:#e5605b; --ok:#5fbf77; --warn:#ffb35c; --accent:#6aa6ff;
+  --tank:#7aa7ff; --heal:#6fd38a; --dps:#ef7b6b;
+  --Warrior:#C69B6D; --Warlock:#8788EE; --Mage:#3FC7EB; --Priest:#FFFFFF; --Druid:#FF7C0A;
+  --Shaman:#0070DD; --Paladin:#F48CBA; --Rogue:#FFF468; --Hunter:#AAD372; --Unknown:#a3a9b5;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button:hover{border-color:#4a5262}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:#2a3b5c;border-color:#3d5687}
+button.danger{border-color:#6b2f2f;color:#ffb4ae}
+button.mini{padding:2px 8px;font-size:12px}
+button.icon{padding:1px 6px;font-size:12px;line-height:1.3}
+button.icon.on{color:var(--gold);border-color:#5b4b23}
+select,input[type=text],input[type=search],input[type=number],input[type=time],input[type=password],textarea{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;min-width:0}
+textarea{width:100%;min-height:60px;resize:vertical}
+a{color:#8fb8ff}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
+h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
+#pick{font-family:Cinzel,serif;font-weight:700;font-size:15px;padding:4px 8px}
+.spacer{flex:1}
+.small{font-size:12px;color:var(--muted)}
+.pill{font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.pill.edit{color:var(--ok);border-color:#2f6b40}.pill.off{color:var(--warn);border-color:#6b5230}
+nav.tabs{display:flex;gap:2px;padding:0 16px;border-bottom:1px solid var(--line);background:#12151b;overflow-x:auto;position:sticky;top:var(--hdr,52px);z-index:4}
+.part{margin-top:22px;container-type:inline-size}
+.col>.part:first-child{margin-top:0}
+.part>h2{font-family:Cinzel,serif;font-size:18px;color:var(--gold);margin:0 0 10px;display:flex;gap:12px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:6px}
+nav.tabs a{padding:9px 14px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
+nav.tabs a:hover{color:var(--text)}
+main{max-width:1880px;margin:0 auto;padding:14px 16px}
+/* wide screens: two columns that each stack on their own (no gaps from rows lining up):
+   overview, roster | loot, schedule (+ activity); one column below 1250px, in that order */
+.board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:start}
+.board>*{min-width:0}
+@media (max-width:1250px){.board{grid-template-columns:minmax(0,1fr)}}
+.cols{columns:3 330px;column-gap:14px}
+.cols .card{break-inside:avoid;display:inline-block;width:100%}
+.two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0;margin-bottom:14px}
+.two .card{margin-bottom:0}
+.two>div{display:flex;flex-direction:column;gap:14px;min-width:0}
+.chead{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ttl{font-family:Cinzel,serif;font-weight:700;font-size:16px}
+.sec{padding:10px 14px;border-bottom:1px solid #20242d}
+.sec:last-child{border-bottom:none}
+.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:6px;display:flex;gap:8px;align-items:center}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row input[type=text],.row input[type=search]{flex:1}
+.big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.stats{display:flex;gap:18px;flex-wrap:wrap}
+.stats>div{display:flex;flex-direction:column}
+.bar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--panel2);margin-top:8px}
+.clsgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px 10px;font-size:12px;margin-top:8px}
+.msg{max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
+.banner{padding:10px 14px;border-radius:8px;margin-bottom:12px;border:1px solid;background:#2b1e1e;border-color:#6b2f2f;color:#ffd0cc}
+.empty{padding:14px;color:var(--muted);text-align:center;font-size:13px}
+/* roster */
+.rolehead{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);padding:8px 14px 3px}
+.m{display:flex;align-items:center;gap:7px;padding:3px 14px;min-height:30px}
+.m:hover{background:#1b1f27}
+.m .name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m .acts{margin-left:auto;display:flex;gap:4px;align-items:center;flex:none}
+.m select{padding:2px 4px;font-size:12px;max-width:130px}
+.role{width:8px;height:8px;border-radius:2px;flex:none}
+.role.tank{background:var(--tank)}.role.heal{background:var(--heal)}.role.dps{background:var(--dps)}.role.unknown{background:var(--Unknown)}
+.ico{width:18px;height:18px;border-radius:3px;flex:none}
+.badge{font-size:10px;padding:0 5px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.badge.warn{color:var(--warn);border-color:#6b5230}
+.lvl{font-size:10px;color:var(--warn)}
+.crown{color:var(--gold)}
+.cand{display:flex;align-items:center;gap:7px;padding:3px 14px;min-height:28px}
+.cand .name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cand .where{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cand .acts{margin-left:auto;display:flex;gap:4px;flex:none}
+.scroll{max-height:520px;overflow:auto}
+.buffs{display:flex;flex-wrap:wrap;gap:4px}
+.buff{position:relative;display:inline-block;border-radius:4px;border:1px solid transparent}
+.buff img{width:24px;height:24px;border-radius:4px;display:block}
+.buff.missing img{filter:grayscale(1);opacity:.35}
+.buff i{position:absolute;right:-3px;bottom:-3px;font-size:9px;font-style:normal;background:#000c;border-radius:3px;padding:0 2px}
+/* schedule */
+.days{display:flex;gap:4px;flex-wrap:wrap}
+.day{padding:4px 9px;border-radius:999px;font-size:12px}
+.day.on{background:#2a3b5c;border-color:#3d5687;color:#fff}
+.next{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.next .wk{font-size:11px;color:var(--muted);margin-top:4px}
+.next .past{color:var(--muted);text-decoration:line-through}
+.next .soon{color:var(--gold);font-weight:600}
+.raid{display:flex;gap:8px;align-items:center;min-height:26px}
+.raid .dn{font-size:11px;color:var(--muted);width:38px;flex:none}
+.imgs{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.slot{position:relative;aspect-ratio:16/9;border:1px dashed var(--line);border-radius:6px;overflow:hidden;background:var(--panel2);cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px;text-align:center}
+.slot img{width:100%;height:100%;object-fit:cover;display:block}
+.slot.sel{outline:2px solid var(--gold);outline-offset:1px;border-style:solid}
+.slot .n{position:absolute;left:3px;top:2px;font-size:10px;background:#000a;border-radius:3px;padding:0 4px;color:#fff}
+.slot.bad{color:var(--danger)}
+.imgedit{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.imgedit .row span{font-size:11px;color:var(--muted);width:16px}
+.preview{margin-top:8px;border-radius:8px;overflow:hidden;border:1px solid var(--line);max-height:180px}
+.preview img{width:100%;max-height:180px;object-fit:cover;display:block}
+.foot{display:flex;gap:8px;align-items:center;padding:10px 14px;flex-wrap:wrap}
+.chg{font-size:11px;padding:0 6px;border-radius:4px;border:1px solid #3d5687;color:#8fb8ff}
+.posted{font-size:12px;color:var(--ok);text-decoration:none}
+.err{font-size:12px;color:var(--danger);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* loot + activity */
+.night{padding:9px 14px 5px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.night:first-child{border-top:none}
+.night b{font-family:Cinzel,serif;color:var(--gold)}
+.e{display:grid;grid-template-columns:52px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr);gap:10px;align-items:baseline;padding:5px 14px;border-bottom:1px solid #20242d}
+.e:last-child{border-bottom:none}
+.e .t{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.e .item a{color:#8fb8ff;text-decoration:none}
+.e .item a:hover{text-decoration:underline}
+.e .rep{display:block;font-size:12px;color:var(--muted)}
+.e .win{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.e .ans,.e .boss{color:var(--muted);overflow-wrap:anywhere}
+.e.other .item a,.e.other .win{opacity:.6}
+.a{display:grid;grid-template-columns:128px 120px minmax(0,1fr);gap:10px;align-items:baseline;padding:5px 14px;border-bottom:1px solid #20242d}
+.a:last-child{border-bottom:none}
+.a .t{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.a .who{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{font-size:11px;padding:0 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap;display:inline-block}
+.tag.need,.tag.yes{color:var(--ok);border-color:#2f6b40}.tag.off{color:var(--accent);border-color:#3d5687}
+.tag.de{color:#d29bff;border-color:#5a3d7a}.tag.wait,.tag.maybe{color:var(--warn);border-color:#6b4a23}.tag.no{color:var(--danger);border-color:#6b2f2f}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px}
+.filters input[type=search]{flex:1;min-width:180px}
+.filters label,.chk{display:flex;gap:5px;align-items:center;font-size:13px;color:var(--muted);cursor:pointer}
+/* dialogs */
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:0;width:min(760px,96vw);max-height:92vh}
+dialog.narrow{width:min(420px,96vw)}
+dialog::backdrop{background:#000a}
+.dlg{display:flex;flex-direction:column;max-height:92vh}
+.dlg .dh{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center}
+.dlg .db{padding:10px 16px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.dlg .df{padding:10px 16px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.su{width:100%;border-collapse:collapse;font-size:13px}
+.su td{padding:4px 6px;border-bottom:1px solid #20242d;vertical-align:middle}
+.su tr.off td{opacity:.55}
+.sum{display:flex;gap:6px;flex-wrap:wrap}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2b1e1e;border:1px solid #6b2f2f;color:#ffd0cc;padding:8px 14px;border-radius:8px;display:none;z-index:50;max-width:90vw}
+#toast.info{background:#1e2b22;border-color:#2f6b40;color:#d4f5dc}
+.ro .editonly{display:none!important}
+@media (max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+@container (max-width:720px){.two{grid-template-columns:minmax(0,1fr)}}
+@container (max-width:600px){.e{grid-template-columns:46px minmax(0,1fr) minmax(0,1fr)}.e .item{grid-column:2/-1}
+  .e .win{grid-column:2}.e .ans{grid-column:3}.e .boss{grid-column:2/-1}}
+@media (max-width:560px){.m{flex-wrap:wrap}.m .acts{width:100%;justify-content:flex-end}}
+@media (max-width:760px){.e{grid-template-columns:46px minmax(0,1fr) minmax(0,1fr)}.e .item{grid-column:2/-1}
+  .e .win{grid-column:2}.e .ans{grid-column:3}.e .boss{grid-column:2/-1}
+  .a{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.a .txt{grid-column:1/-1}}
+</style>
+</head>
+<body class="ro">
+<header>
+  <h1>Hysteria · Group dashboard</h1>
+  <select id="pick" title="Raid group"></select>
+  <span id="mode" class="pill">View only</span>
+  <span id="bot" class="pill editonly" style="display:none"></span>
+  <button id="modeBtn" class="mini">Officer unlock</button>
+  <span class="spacer"></span>
+</header>
+<nav class="tabs" id="tabs"></nav>
+<main id="app"><div class="msg">Loading…</div></main>
+<div id="toast"></div>
+
+<dialog id="unlockDlg" class="narrow"><form id="unlockForm"><div class="dlg">
+  <div class="dh"><b>Officer unlock</b></div>
+  <div class="db">
+    <span class="small">Enter your personal officer key to edit. This browser stays unlocked until you press Lock (on any page).</span>
+    <input type="text" name="username" autocomplete="username" value="Hysteria officer" hidden>
+    <input type="password" id="officerKey" autocomplete="current-password" placeholder="Officer key" required>
+  </div>
+  <div class="df"><span class="spacer"></span><button type="button" id="unlockCancel">Cancel</button><button class="primary" id="unlockOk">Unlock</button></div>
+</div></form></dialog>
+
+<dialog id="suDlg"><div class="dlg">
+  <div class="dh"><b id="suTitle"></b><span class="spacer"></span><button id="suRefresh" class="mini">↻ Check again</button><button id="suClose" class="mini">✕</button></div>
+  <div class="db" id="suBody"></div>
+  <div class="df" id="suFoot"></div>
+</div></dialog>
+
+<script type="module">
+// One raid group's dashboard: everything about the group on one scrolling page, in sections (jump links at the top).
+//   Overview  raid size, roles, classes, leader, next raids and their events, missing buffs
+//   Roster    members (raid and bench), spec, leader, bench, move to another group, remove; add guild characters;
+//             rename, size, clear; copy as text
+//   Schedule  raid days, start time, event title / channel / description, pictures; create / delete the
+//             Raid-Helper event and check sign-ups / send reminders through the bot
+//   Loot      the group's awards from the guild addon (view only)
+//   Activity  the group's entries in the audit log (officers)
+// group.html?g=<group id>. Everyone can view; officers edit after unlocking (officer.js).
+// It writes exactly what the roster and schedule pages write (same roster transaction with backup and audit entry,
+// same bot requests), so it needs no rule changes. The roster, schedule and loot parts are copies of the code in
+// index.html, schedule.html and loot.html (keep them in step); those pages only link here.
+import { firebaseConfig } from "./firebase-config.js";
+import { applyOp, describeOp, OpError, CLASSES, SCHEMA, slotName, isCurrentState, IMAGE_SLOTS, MAX_RAID_DAYS } from "./ops.js?v=3";
+import { auditEntry, auditRef } from "./audit.js";
+import { officerAccess } from "./officer.js?v=2";
+import { openPlayerList, savePlayerList, fmtDay } from "./players.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeFirestore, doc, collection, query, where, orderBy, limit, getDocs, setDoc, writeBatch, onSnapshot,
+  runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "style") { if (v) n.style.cssText = v; }
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "value") n.value = v;
+    else if (k === "checked" || k === "disabled" || k === "selected") n[k] = !!v;
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+};
+function toast(msg, info) {
+  const t = $("#toast"); t.textContent = msg; t.className = info ? "info" : ""; t.style.display = "block";
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 3500);
+}
+const fold = s => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const denied = e => e && e.code === "permission-denied";
+
+// ---------- classes, roles, icons (as on the roster page) ----------
+const ROLE = {
+  Warrior:{Protection:"tank"}, Paladin:{Protection:"tank",Holy:"heal"}, Druid:{"Feral (Tank)":"tank",Restoration:"heal"},
+  Priest:{Holy:"heal",Discipline:"heal"}, Shaman:{Restoration:"heal"}
+};
+const roleOf = (cls, spec) => cls === "Unknown" ? "unknown" : (ROLE[cls] && ROLE[cls][spec]) || "dps";
+const ROLES = ["tank", "heal", "dps", "unknown"];
+const ROLE_LABEL = {tank:"Tanks", heal:"Healers", dps:"DPS", unknown:"Class unknown"};
+const clsLabel = c => c === "Unknown" ? "?" : c;
+const SHORT = {"Protection":"Prot","Arms":"Arms","Fury":"Fury","Affliction":"Affli","Destruction":"Destro","Demonology":"Demo",
+  "Arcane":"Arcane","Fire":"Fire","Frost":"Frost","Shadow":"Shadow","Holy":"Holy","Discipline":"Disc","Feral (Tank)":"Bear",
+  "Feral (DPS)":"Cat","Balance":"Boomkin","Restoration":"Resto","Elemental":"Ele","Enhancement":"Enh","Retribution":"Ret",
+  "Combat":"Combat","Assassination":"Assa","Subtlety":"Sub","Marksmanship":"MM","Beast Mastery":"BM","Survival":"Surv","Unknown":"?"};
+const ICON_URL = n => `https://wow.zamimg.com/images/wow/icons/medium/${n}.jpg`;
+const SPEC_ICON = {
+  Warrior:{Protection:"ability_warrior_defensivestance", Arms:"ability_warrior_savageblow", Fury:"ability_warrior_innerrage"},
+  Warlock:{Affliction:"spell_shadow_deathcoil", Destruction:"spell_shadow_rainoffire", Demonology:"spell_shadow_metamorphosis"},
+  Mage:{Arcane:"spell_holy_magicalsentry", Fire:"spell_fire_firebolt02", Frost:"spell_frost_frostbolt02"},
+  Priest:{Shadow:"spell_shadow_shadowwordpain", Holy:"spell_holy_holybolt", Discipline:"spell_holy_wordfortitude"},
+  Druid:{"Feral (Tank)":"ability_racial_bearform", "Feral (DPS)":"ability_druid_catform", Balance:"spell_nature_starfall", Restoration:"spell_nature_healingtouch"},
+  Shaman:{Elemental:"spell_nature_lightning", Enhancement:"spell_nature_lightningshield", Restoration:"spell_nature_magicimmunity"},
+  Paladin:{Protection:"spell_holy_devotionaura", Retribution:"spell_holy_auraoflight", Holy:"spell_holy_holybolt"},
+  Rogue:{Combat:"ability_backstab", Assassination:"ability_rogue_eviscerate", Subtlety:"ability_stealth"},
+  Hunter:{Marksmanship:"ability_marksmanship", "Beast Mastery":"ability_hunter_beasttaming", Survival:"ability_hunter_swiftstrike"},
+  Unknown:{Unknown:"inv_misc_questionmark"},
+};
+const icon = (name, title) => el("img", {class: "ico", src: ICON_URL(name), alt: "", title, loading: "lazy",
+  referrerpolicy: "no-referrer", onerror: e => e.target.style.visibility = "hidden"});
+const classIcon = c => icon(c === "Unknown" ? "inv_misc_questionmark" : "classicon_" + c.toLowerCase(), clsLabel(c));
+const specIcon = (c, sp) => SPEC_ICON[c] && SPEC_ICON[c][sp] ? icon(SPEC_ICON[c][sp], `${sp} ${c}`) : null;
+// raid buffs and debuffs and who provides them ("Class" = any spec, "Class:Spec" = needs that spec)
+const BUFFS = [
+  {n:"Battle Shout", id:25289, i:"ability_warrior_battleshout", by:["Warrior"]},
+  {n:"Power Word: Fortitude", id:10938, i:"spell_holy_wordfortitude", by:["Priest"]},
+  {n:"Divine Spirit", id:27841, i:"spell_holy_divinespirit", by:["Priest:Discipline"]},
+  {n:"Shadow Protection", id:10958, i:"spell_shadow_antishadow", by:["Priest"]},
+  {n:"Arcane Intellect", id:10157, i:"spell_holy_magicalsentry", by:["Mage"]},
+  {n:"Mark of the Wild", id:9885, i:"spell_nature_regeneration", by:["Druid"]},
+  {n:"Leader of the Pack", id:17007, i:"spell_nature_unyeildingstamina", by:["Druid:Feral (Tank)", "Druid:Feral (DPS)"]},
+  {n:"Moonkin Aura", id:24907, i:"spell_nature_moonglow", by:["Druid:Balance"]},
+  {n:"Trueshot Aura", id:20906, i:"ability_trueshot", by:["Hunter:Marksmanship"]},
+  {n:"Blessing of Kings", id:20217, i:"spell_magic_magearmor", by:["Paladin:Protection"]},
+  {n:"Blessing of Might", id:25291, i:"spell_holy_fistofjustice", by:["Paladin"]},
+  {n:"Blessing of Wisdom", id:25290, i:"spell_holy_sealofwisdom", by:["Paladin"]},
+  {n:"Blessing of Salvation", id:1038, i:"spell_holy_sealofsalvation", by:["Paladin"]},
+  {n:"Sanctity Aura", id:20218, i:"spell_holy_mindvision", by:["Paladin:Retribution"]},
+  {n:"Windfury Totem", id:10614, i:"spell_nature_windfury", by:["Shaman"]},
+  {n:"Strength of Earth Totem", id:25361, i:"spell_nature_earthbindtotem", by:["Shaman"]},
+  {n:"Grace of Air Totem", id:25359, i:"spell_nature_invisibilitytotem", by:["Shaman"]},
+  {n:"Mana Spring Totem", id:10497, i:"spell_nature_manaregentotem", by:["Shaman"]},
+  {n:"Mana Tide Totem", id:17359, i:"spell_frost_summonwaterelemental", by:["Shaman:Restoration"]},
+  {n:"Blood Pact", id:11767, i:"spell_shadow_bloodboil", by:["Warlock"]},
+  {n:"Healthstone", id:11730, i:"inv_stone_04", by:["Warlock"]},
+  {n:"Soulstone", id:20765, i:"spell_shadow_soulgem", by:["Warlock"]},
+];
+const DEBUFFS = [
+  {n:"Sunder Armor", id:11597, i:"ability_warrior_sunder", by:["Warrior"]},
+  {n:"Expose Armor", id:11198, i:"ability_warrior_riposte", by:["Rogue"]},
+  {n:"Faerie Fire", id:9907, i:"spell_nature_faeriefire", by:["Druid"]},
+  {n:"Curse of Recklessness", id:11717, i:"spell_shadow_unholystrength", by:["Warlock"]},
+  {n:"Curse of the Elements", id:11722, i:"spell_shadow_chilltouch", by:["Warlock"]},
+  {n:"Curse of Shadow", id:17937, i:"spell_shadow_curseofachimonde", by:["Warlock"]},
+  {n:"Improved Shadow Bolt", id:17800, i:"spell_shadow_shadowbolt", by:["Warlock:Destruction"]},
+  {n:"Shadow Weaving", id:15334, i:"spell_shadow_blackplague", by:["Priest:Shadow"]},
+  {n:"Fire Vulnerability (Imp. Scorch)", id:22959, i:"spell_fire_soulburn", by:["Mage:Fire"]},
+  {n:"Winter's Chill", id:12579, i:"spell_frost_chillingblast", by:["Mage:Frost"]},
+  {n:"Judgement of Wisdom", id:20355, i:"spell_holy_righteousnessaura", by:["Paladin"]},
+  {n:"Hunter's Mark", id:14325, i:"ability_hunter_snipershot", by:["Hunter"]},
+  {n:"Demoralizing Shout", id:11556, i:"ability_warrior_warcry", by:["Warrior"]},
+  {n:"Thunder Clap", id:11581, i:"spell_nature_thunderclap", by:["Warrior"]},
+];
+const provides = (b, x) => b.by.some(k => k === x.cls || k === x.cls + ":" + x.s.spec);
+
+// ---------- state ----------
+let db = null, ROSTER = null, access = null, LOCAL = false;
+// Local test: on localhost only, the key "local" unlocks editing on a copy of the live data. Nothing is written
+// anywhere (edits stay on the page until it's reloaded), so it grants nothing on the live site.
+const LOCAL_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname), LOCAL_KEY = "local";
+let localTest = false;
+let S = null, VERSION = null, officer = false, G = null;   // roster state, guild index (null while loading)
+let GRAW = {};             // the guild/roster document itself (the player list update builds on it)
+let GID = null;
+// the page's sections, in order (jump links at the top); officersOnly sections are hidden from viewers
+const SECTIONS = [["overview", "Overview"], ["roster", "Roster"], ["loot", "Loot"], ["schedule", "Schedule"], ["activity", "Activity", true]];
+const EVENTS = new Map();  // "gid_YYYY-MM-DD" -> raidEvents doc (events the bot created)
+const REQS = new Map();    // "gid_YYYY-MM-DD" -> {kind, status, error} of this browser's event requests
+let botSeen = undefined, stopBot = null;
+const BOT_STALE = 12 * 60e3;
+const botOnline = () => botSeen != null && Date.now() - botSeen < BOT_STALE;
+const LOOT = new Map();    // gid -> {list, err} (loaded when first needed)
+let AUDIT = null, auditShown = 300, auditErr = "", auditFull = false, auditLoading = false;
+let draft = null;          // unsaved schedule edits of the current group ({gid, s})
+let scheduleCard = null;   // the schedule card, kept while there are unsaved edits
+const UI = {q: "", cls: "", only60: true, lootQ: "", lootOther: false};
+const pref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
+const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+const group = () => S && S.groups.find(g => g.id === GID) || null;
+const gname = gid => ((S && S.groups.find(g => g.id === gid)) || {name: "?"}).name;
+
+// ---------- guild characters (guild/roster, tools/publish_guild.py) ----------
+const RANKS = ["Guild Master", "Officer", "Junior Officer", "Raider", "Trial", "Initiate", "Social / PvP", "Alt", "Mute"];
+const rankIdx = r => { const i = RANKS.indexOf(r); return i < 0 ? RANKS.length : i; };
+function indexGuild(d) {
+  const chars = (d.chars || []).map(c => ({name: c.n, cls: CLASSES[c.c] && c.c !== "Unknown" ? c.c : "Unknown",
+    level: c.l || 0, rank: c.r || "", main: c.m || null, discord: c.d || null}));
+  const byName = new Map(chars.map(c => [c.name, c]));
+  for (const c of chars) {
+    let r = c; for (let i = 0; i < 5 && r.main && byName.has(r.main) && r.main !== r.name; i++) r = byName.get(r.main);
+    c.mainChar = r !== c ? r : null;
+    c.person = r.discord || c.discord || null;
+    c.key = fold(c.name + " " + (c.person || ""));
+  }
+  return {chars, byName};
+}
+const gchar = n => G && n ? G.byName.get(n) || null : null;
+const members = g => g.slots.map(s => { const gc = gchar(s.char); return {s, name: slotName(s), cls: s.cls, gc, person: gc && gc.person}; });
+function placement() {
+  const m = new Map();
+  for (const g of S.groups) for (const s of g.slots) if (s.char) m.set(s.char, {g, s});
+  return m;
+}
+
+// ---------- writes ----------
+// A roster change: the same transaction as the roster page (new version, backup of the old one, audit entry).
+async function op(body) {
+  if (!officer) { toast("View only – unlock with your officer key"); return false; }
+  if (LOCAL) {   // local preview / local test: edits stay on this page
+    try {
+      const st = structuredClone(S), what = describeOp(S, body);
+      applyOp(st, body); S = st; VERSION++;
+      if (localTest) AUDIT.unshift({who: "Local test", area: body.op === "setSchedule" ? "schedule" : "roster", text: what.text,
+        gid: what.gid, at: {toDate: () => new Date()}});
+      render(); return true;
+    }
+    catch (e) { toast(e.message); return false; }
+  }
+  try {
+    await runTransaction(db, async tx => {
+      const snap = await tx.get(ROSTER);
+      if (!snap.exists()) throw new OpError("The roster hasn't loaded yet");
+      const cur = snap.data();
+      if (cur.schema !== SCHEMA) throw new OpError("The roster format changed: reload the page");
+      const st = structuredClone(cur.state);
+      const what = describeOp(cur.state, body);
+      applyOp(st, body);
+      tx.set(ROSTER, {version: cur.version + 1, schema: SCHEMA, state: st, updatedAt: serverTimestamp()});
+      tx.set(doc(db, "rosters", "main", "backups", String(cur.version % 50)), {version: cur.version, schema: SCHEMA, state: cur.state, savedAt: serverTimestamp()});
+      tx.set(auditRef(db, "roster-v" + (cur.version + 1)), auditEntry(access, body.op === "setSchedule" ? "schedule" : "roster",
+        what.action, what.text, {version: cur.version + 1, ...(what.gid ? {gid: what.gid} : {})}));
+    });
+    return true;
+  } catch (e) {
+    toast(e instanceof OpError ? e.message : "Could not save: " + (e.message || e));
+    return false;
+  }
+}
+// A request for the bot (requests/{id}), saved together with its audit entry. log = [area, summary].
+async function newRequest(fields, log) {
+  if (LOCAL) throw new Error("local preview: nothing is sent to the bot");
+  const ref = doc(collection(db, "requests"));
+  const data = {...fields, status: "new", createdAt: Date.now() / 1000, uid: access.uid()};
+  if (!log) { await setDoc(ref, data); return ref; }
+  const b = writeBatch(db);
+  b.set(ref, data);
+  b.set(auditRef(db), auditEntry(access, log[0], fields.type, log[1], {gid: fields.gid}));
+  await b.commit();
+  return ref;
+}
+async function askBot(fields, log) {
+  if (LOCAL && window.groupPreview.fakeBot) return window.groupPreview.fakeBot(fields);
+  const ref = await newRequest(fields, log);
+  return new Promise((resolve, reject) => {
+    const stop = onSnapshot(ref, snap => {
+      const r = snap.data(); if (!r) return;
+      if (r.status === "error") { stop(); reject(new Error(r.error || "the bot reported an error")); }
+      if (r.status === "done") { stop(); resolve(r.result || {}); }
+    }, err => reject(err));
+  });
+}
+const botError = e => denied(e) ? "not allowed (are the latest Firestore rules published?)" : (e.message || String(e));
+
+// ---------- dates ----------
+const RESET_DAY = 3; // raid lockouts reset on Wednesday
+const WEEK = [3, 4, 5, 6, 0, 1, 2];
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const dateKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const fmtDate = d => d.toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short"});
+const lockoutStart = t => addDays(t, -((t.getDay() - RESET_DAY + 7) % 7));
+function upcoming(days, weeks = 3) {
+  const today = startOfDay(new Date()), w0 = lockoutStart(today), out = [];
+  for (let w = 0; w < weeks; w++) {
+    const start = addDays(w0, 7 * w);
+    out.push({start, dates: [...days].map(d => addDays(start, (d - RESET_DAY + 7) % 7)).sort((a, b) => a - b)});
+  }
+  return {today, weeks: out};
+}
+
+// ---------- page frame ----------
+function renderPicker() {
+  const sel = $("#pick");
+  sel.replaceChildren(...(S ? S.groups : []).map(g => el("option", {value: g.id, selected: g.id === GID}, g.name)));
+  sel.onchange = () => go(sel.value);
+}
+const jump = id => { const n = document.getElementById("sec-" + id); if (n) window.scrollTo({top: n.getBoundingClientRect().top + window.scrollY - $("header").offsetHeight - $("#tabs").offsetHeight - 8, behavior: "smooth"}); };
+function renderJumps() {
+  $("#tabs").replaceChildren(...SECTIONS.filter(t => !t[2] || officer).map(([id, label]) =>
+    el("a", {href: "#" + id, onclick: e => { e.preventDefault(); jump(id); }}, label)));
+}
+function go(gid) {
+  if (draft && draft.gid !== gid && !confirm("Leave the unsaved schedule changes?")) { renderPicker(); return; }
+  if (draft && draft.gid !== gid) { draft = null; scheduleCard = null; }
+  const changed = gid !== GID;
+  GID = gid;
+  setPref("dashGroup", gid);
+  history.replaceState(null, "", `?g=${encodeURIComponent(gid)}`);
+  render();
+  if (changed) window.scrollTo(0, 0);
+}
+function renderMode() {
+  document.body.classList.toggle("ro", !officer);
+  $("#mode").textContent = localTest ? "Local test · nothing is saved" : officer ? "Editing" : "View only";
+  $("#mode").className = "pill" + (localTest ? " off" : officer ? " edit" : "");
+  $("#modeBtn").textContent = localTest ? "Leave test" : officer ? "Lock" : "Officer unlock";
+  const b = $("#bot");
+  b.style.display = officer && botSeen !== undefined ? "" : "none";
+  b.textContent = botOnline() ? "Bot online" : "Bot offline";
+  b.className = "pill editonly" + (botOnline() ? " edit" : " off");
+}
+
+// keep focus and caret in a text box that a re-render replaces (search boxes)
+function keepFocus(fn) {
+  const a = document.activeElement, id = a && a.id, pos = a && a.selectionStart;
+  fn();
+  if (id) { const n = document.getElementById(id); if (n && n !== a) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } }
+}
+function render() {
+  renderMode();
+  if (!S) return;
+  if (!S.groups.length) { $("#app").replaceChildren(el("div", {class: "msg"}, "No raid groups yet. Add one on the roster page.")); $("#tabs").replaceChildren(); return; }
+  if (!group()) {
+    const want = GID;
+    GID = S.groups[0].id;
+    if (want) toast("That group doesn't exist any more: showing " + S.groups[0].name);
+    history.replaceState(null, "", `?g=${encodeURIComponent(GID)}`);
+  }
+  renderPicker(); renderJumps();
+  document.title = `Hysteria · ${group().name}`;
+  // rebuild the whole page, keeping the scroll position (the page's height is held while the parts are swapped)
+  const app = $("#app"), y = window.scrollY;
+  app.style.minHeight = app.offsetHeight + "px";
+  keepFocus(() => {
+    const g = group();
+    const part = (id, title, view, extra) => el("section", {id: "sec-" + id, class: "part"},
+      el("h2", {}, title, extra ? el("span", {class: "small"}, extra) : null), ...[view].flat());
+    app.replaceChildren(el("div", {class: "board"},
+      el("div", {class: "col"},
+        part("overview", "Overview", overview(g)),
+        part("roster", "Roster", rosterView(g))),
+      el("div", {class: "col"},
+        part("loot", "Loot", lootView(g)),
+        part("schedule", "Schedule", scheduleView(g), "raid reset Wednesday · Raid-Helper's time zone (Bulgaria)"),
+        officer ? part("activity", "Activity", activityView(g), "officers only") : null)));
+  });
+  app.style.minHeight = "";
+  if (window.scrollY !== y) window.scrollTo(0, y);
+}
+
+// ---------- overview ----------
+function compCard(g) {
+  const all = members(g), active = all.filter(x => !x.s.bench), bench = all.length - active.length;
+  const counts = {tank: 0, heal: 0, dps: 0, unknown: 0}, byCls = {};
+  for (const x of active) { counts[roleOf(x.cls, x.s.spec)]++; byCls[x.cls] = (byCls[x.cls] || 0) + 1; }
+  const leaderX = g.leader && all.find(x => x.name === g.leader);
+  return el("section", {class: "card"},
+    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Raid"), el("span", {class: "spacer"}),
+      el("a", {href: "#roster", class: "small", onclick: e => { e.preventDefault(); jump("roster"); }}, "Roster ↓")),
+    el("div", {class: "sec"},
+      el("div", {class: "stats"},
+        el("div", {}, el("span", {class: "big"}, `${active.length}/${g.size}`), el("span", {class: "small"}, "in the raid")),
+        el("div", {}, el("span", {class: "big"}, String(bench)), el("span", {class: "small"}, "bench")),
+        el("div", {}, el("span", {class: "big", style: "color:var(--tank)"}, String(counts.tank)), el("span", {class: "small"}, "tanks")),
+        el("div", {}, el("span", {class: "big", style: "color:var(--heal)"}, String(counts.heal)), el("span", {class: "small"}, "healers")),
+        el("div", {}, el("span", {class: "big", style: "color:var(--dps)"}, String(counts.dps)), el("span", {class: "small"}, "DPS"))),
+      el("div", {class: "bar"}, Object.keys(CLASSES).filter(c => byCls[c]).map(c =>
+        el("div", {style: `background:var(--${c});width:${100 * byCls[c] / Math.max(g.size, 1)}%`, title: `${clsLabel(c)}: ${byCls[c]}`}))),
+      el("div", {class: "clsgrid"}, Object.keys(CLASSES).filter(c => c !== "Unknown" || byCls[c]).map(c =>
+        el("span", {style: byCls[c] ? "" : "opacity:.4"}, el("b", {style: `color:var(--${c})`}, clsLabel(c)), " " + (byCls[c] || 0))))),
+    el("div", {class: "sec"}, el("span", {class: "crown"}, "♛ "), "Raid leader: ",
+      g.leader ? el("b", {style: `color:var(--${leaderX ? leaderX.cls : "Priest"})`}, g.leader) : el("span", {class: "small"}, "not set")));
+}
+function buffsCard(g) {
+  const active = members(g).filter(x => !x.s.bench);
+  const row = list => el("div", {class: "buffs"}, list.map(b => {
+    const who = active.filter(x => provides(b, x)).map(x => x.name);
+    return el("a", {class: "buff" + (who.length ? "" : " missing"), href: `https://www.wowhead.com/classic/spell=${b.id}`, target: "_blank", rel: "noopener",
+      title: who.length ? `${b.n} — from ${who.join(", ")}` : `${b.n} — missing, needs ${b.by.map(k => k.replace(":", " – ")).join(" or ")}`},
+      el("img", {src: ICON_URL(b.i), alt: "", loading: "lazy", referrerpolicy: "no-referrer"}), who.length > 1 ? el("i", {}, String(who.length)) : null);
+  }));
+  const have = list => list.filter(b => active.some(x => provides(b, x))).length;
+  const missing = [...BUFFS, ...DEBUFFS].filter(b => !active.some(x => provides(b, x))).map(b => b.n);
+  return el("section", {class: "card"},
+    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Buffs & debuffs"), el("span", {class: "small"},
+      `${have(BUFFS)}/${BUFFS.length} · ${have(DEBUFFS)}/${DEBUFFS.length}`), el("span", {class: "small"}, "(bench not counted)")),
+    el("div", {class: "sec"}, el("div", {class: "lbl"}, "Buffs"), row(BUFFS)),
+    el("div", {class: "sec"}, el("div", {class: "lbl"}, "Debuffs"), row(DEBUFFS)),
+    missing.length ? el("div", {class: "sec small"}, "Missing: " + missing.join(", ")) : el("div", {class: "sec small"}, "Everything is covered."));
+}
+function nextRaidsCard(g) {
+  const s = savedSchedule(g);
+  const box = el("div", {class: "next"});
+  if (!s.days.length) box.append(el("span", {class: "small"}, "No raid days set yet."));
+  else {
+    const {today, weeks} = upcoming(s.days, 2);
+    const dates = weeks.flatMap(w => w.dates).filter(d => d >= today).slice(0, 4);
+    dates.forEach((d, i) => box.append(el("div", {class: "raid"},
+      el("span", {class: i === 0 ? "soon" : ""}, fmtDate(d) + (s.time ? " " + s.time : "")), el("span", {class: "spacer"}),
+      eventCell(g, s, d, false, false))));
+  }
+  return el("section", {class: "card"},
+    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Next raids"),
+      el("span", {class: "small"}, s.days.length ? s.days.slice().sort((a, b) => WEEK.indexOf(a) - WEEK.indexOf(b)).map(d => DAY_SHORT[d]).join(", ") : ""),
+      el("span", {class: "spacer"}),
+      el("a", {href: "#schedule", class: "small", onclick: e => { e.preventDefault(); jump("schedule"); }}, "Schedule ↓")),
+    el("div", {class: "sec"}, box));
+}
+function overview(g) {
+  return el("div", {class: "cols"}, compCard(g), nextRaidsCard(g), buffsCard(g));
+}
+
+// ---------- roster ----------
+function memberRow(g, x, dup) {
+  const {s, gc} = x, cls = x.cls, isLeader = g.leader === x.name;
+  const flagged = !!s.old, gone = !!(s.char && G && G.chars.length && !gc);
+  const classes = flagged ? Object.keys(CLASSES) : [cls];
+  const spec = officer ? el("select", {title: flagged ? "Change class / spec" : "Spec in this raid", onchange: e => {
+      const [c, sp] = e.target.value.split("|"); op({op: "setSpec", sid: s.id, cls: c, spec: sp}); }},
+    classes.map(c => el("optgroup", {label: c === "Unknown" ? "? Class unknown" : c},
+      CLASSES[c].map(sp => el("option", {value: c + "|" + sp, selected: c === cls && sp === s.spec}, c === "Unknown" ? "?" : c === cls ? sp : `${sp} ${c}`)))))
+    : el("span", {class: "small"}, s.spec === "Unknown" ? "?" : s.spec);
+  const others = S.groups.filter(o => o.id !== g.id);
+  const move = officer && others.length ? el("select", {title: "Move to another group", onchange: e => {
+      const to = e.target.value; e.target.value = "";
+      if (to) op({op: "move", sid: s.id, gid: to, bench: !!s.bench}).then(ok => ok && toast(`Moved ${x.name} to ${gname(to)}`, true)); }},
+    el("option", {value: ""}, "Move to…"), others.map(o => el("option", {value: o.id}, o.name))) : null;
+  const tip = [x.name, gc && gc.rank && "Rank: " + gc.rank, gc && gc.mainChar && "Alt of " + gc.mainChar.name, x.person && "Discord: " + x.person,
+    flagged && "From the old player list — link it on the roster page", gone && "Not in the latest guild export",
+    dup && "Same Discord member as " + dup.join(", ")].filter(Boolean).join("\n");
+  return el("div", {class: "m", title: tip},
+    el("span", {class: "role " + roleOf(cls, s.spec)}), classIcon(cls), specIcon(cls, s.spec),
+    isLeader ? el("span", {class: "crown", title: "Raid leader"}, "♛") : null,
+    el("span", {class: "name", style: `color:var(--${cls})`}, x.name),
+    gc && gc.level && gc.level < 60 ? el("span", {class: "lvl"}, String(gc.level)) : null,
+    flagged ? el("span", {class: "badge warn"}, "old name") : gone ? el("span", {class: "badge warn"}, "not in guild") : null,
+    dup ? el("span", {class: "badge warn"}, "2×") : null,
+    el("span", {class: "acts"}, spec,
+      officer ? [
+        el("button", {class: "icon" + (isLeader ? " on" : ""), title: isLeader ? "Unset raid leader" : "Make raid leader",
+          onclick: () => op({op: "setLeader", gid: g.id, name: isLeader ? null : x.name})}, "♛"),
+        el("button", {class: "icon", title: s.bench ? "Move into the raid" : "Move to bench / rotation",
+          onclick: () => op({op: "move", sid: s.id, gid: g.id, bench: !s.bench})}, s.bench ? "⇡" : "⇣"),
+        move,
+        el("button", {class: "icon", title: "Remove from the group", onclick: () => op({op: "unassign", sid: s.id})}, "✕")] : null));
+}
+function membersCard(g) {
+  const all = members(g), active = all.filter(x => !x.s.bench), bench = all.filter(x => x.s.bench);
+  const perPerson = {};
+  for (const x of all) if (x.person) (perPerson[x.person] = perPerson[x.person] || []).push(x.name);
+  const dupOf = x => x.person && perPerson[x.person].length > 1 ? perPerson[x.person].filter(n => n !== x.name) : null;
+  const byClsName = (a, b) => a.cls.localeCompare(b.cls) || a.name.localeCompare(b.name);
+  const body = [];
+  if (!active.length) body.push(el("div", {class: "empty"}, officer ? "Nobody in the raid yet: add characters on the right." : "Nobody in the raid yet."));
+  for (const role of ROLES) {
+    const rs = active.filter(x => roleOf(x.cls, x.s.spec) === role).sort(byClsName);
+    if (rs.length) body.push(el("div", {class: "rolehead"}, `${ROLE_LABEL[role]} (${rs.length})`), rs.map(x => memberRow(g, x, dupOf(x))));
+  }
+  body.push(el("div", {class: "rolehead"}, `Bench / rotation (${bench.length})`),
+    bench.length ? bench.sort(byClsName).map(x => memberRow(g, x, dupOf(x))) : el("div", {class: "empty", style: "padding:6px 14px;text-align:left"}, "Nobody on the bench"));
+  return el("section", {class: "card"},
+    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Members"),
+      el("span", {class: "small"}, `${active.length}/${g.size} in the raid` + (bench.length ? ` · ${bench.length} bench` : "")),
+      el("span", {class: "spacer"}),
+      el("button", {class: "mini", title: "Copy the roster as text (for Discord)", onclick: () => copyGroup(g)}, "⧉ Copy")),
+    el("div", {style: "padding-bottom:8px"}, body));
+}
+function addCard(g) {
+  if (!G) return el("section", {class: "card editonly"}, el("div", {class: "empty"}, "Loading the guild list…"));
+  const at = placement(), q = fold(UI.q.trim());
+  const list = G.chars.filter(c => c.cls !== "Unknown" && !(at.get(c.name) && at.get(c.name).g.id === g.id)
+    && (!UI.cls || c.cls === UI.cls) && (!UI.only60 || c.level >= 60) && (!q || c.key.includes(q)))
+    .sort((a, b) => (!!at.get(a.name)) - (!!at.get(b.name)) || rankIdx(a.rank) - rankIdx(b.rank) || a.name.localeCompare(b.name));
+  const shown = list.slice(0, 80);
+  const add = (c, bench) => {
+    const p = at.get(c.name);
+    if (p && !confirm(`${c.name} is in ${p.g.name}. Move them to ${g.name}?`)) return;
+    op(p ? {op: "move", sid: p.s.id, gid: g.id, bench} : {op: "assign", gid: g.id, char: c.name, cls: c.cls, bench});
+  };
+  const search = el("input", {type: "search", id: "addq", placeholder: "Search character or Discord name…", value: UI.q,
+    oninput: e => { UI.q = e.target.value; render(); }});
+  const cls = el("select", {onchange: e => { UI.cls = e.target.value; render(); }}, el("option", {value: ""}, "All classes"),
+    Object.keys(CLASSES).filter(c => c !== "Unknown").map(c => el("option", {value: c, selected: UI.cls === c, style: `color:var(--${c})`}, c)));
+  return el("section", {class: "card editonly"},
+    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Add characters"), el("span", {class: "small"}, `${list.length} found`),
+      el("span", {class: "spacer"}), el("button", {class: "mini", onclick: openPlayers,
+        title: `Player list: ${G.chars.length} guild characters` + (GRAW.exportedAt ? `, from the guild export of ${fmtDay(GRAW.exportedAt)}` : "")
+          + ". Update it from the guild addon's /hys json."}, "⟳ Player list")),
+    el("div", {class: "sec"}, el("div", {class: "row"}, search),
+      el("div", {class: "row", style: "margin-top:6px"}, cls,
+        el("label", {class: "chk"}, el("input", {type: "checkbox", checked: UI.only60, onchange: e => { UI.only60 = e.target.checked; render(); }}), "Level 60 only"))),
+    el("div", {class: "scroll"}, shown.map(c => {
+      const p = at.get(c.name);
+      return el("div", {class: "cand", title: [c.name, c.rank && "Rank: " + c.rank, c.mainChar && "Alt of " + c.mainChar.name, c.person && "Discord: " + c.person].filter(Boolean).join("\n")},
+        classIcon(c.cls), el("span", {class: "name", style: `color:var(--${c.cls})`}, c.name),
+        c.level < 60 ? el("span", {class: "lvl"}, String(c.level)) : null,
+        el("span", {class: "where"}, p ? "in " + p.g.name + (p.s.bench ? " bench" : "") : c.rank),
+        el("span", {class: "acts"},
+          el("button", {class: "mini", title: p ? `Move from ${p.g.name} into the raid` : "Add to the raid", onclick: () => add(c, false)}, "+ Raid"),
+          el("button", {class: "mini", title: p ? `Move from ${p.g.name} to the bench` : "Add to the bench", onclick: () => add(c, true)}, "+ Bench")));
+    }), list.length > shown.length ? el("div", {class: "empty"}, `${list.length - shown.length} more: search to narrow down`) : null,
+      !list.length ? el("div", {class: "empty"}, "No character matches.") : null));
+}
+// ---------- player list update (docs/players.js: officers paste the guild addon's /hys json; Discord sync via the bot) ----------
+function openPlayers() {
+  if (!officer) return;
+  openPlayerList({
+    guild: () => GRAW || {},
+    save: async (data, text) => {
+      if (LOCAL) {
+        GRAW = data; G = indexGuild(data);
+        if (localTest) AUDIT.unshift({who: "Local test", area: "roster", text, at: {toDate: () => new Date()}});
+        render();
+        return "Player list updated on this page" + (localTest ? " (local test: nothing saved)" : "");
+      }
+      await savePlayerList(db, access, data, text);
+    },
+    sync: (fields, log) => askBot(fields, log),
+    toast,
+  });
+}
+
+function settingsCard(g) {
+  const name = el("input", {type: "text", maxlength: 40, value: g.name});
+  const size = el("input", {type: "number", min: 1, max: 40, value: g.size, style: "width:70px"});
+  return el("section", {class: "card editonly"},
+    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Group settings")),
+    el("div", {class: "sec"}, el("div", {class: "row"}, el("span", {class: "small"}, "Name"), name),
+      el("div", {class: "row", style: "margin-top:6px"}, el("span", {class: "small"}, "Raid size"), size,
+        el("span", {class: "spacer"}),
+        el("button", {class: "primary", onclick: async () => {
+          const body = {op: "updateGroup", gid: g.id};
+          if (name.value.trim() !== g.name) body.name = name.value.trim();
+          if (Number(size.value) !== g.size) body.size = Number(size.value);
+          if (Object.keys(body).length === 2) { toast("Nothing changed"); return; }
+          if (await op(body)) toast("Saved", true);
+        }}, "Save"))),
+    el("div", {class: "sec row"}, el("span", {class: "small"}, "Remove everyone (raid and bench) and unset the raid leader."),
+      el("span", {class: "spacer"}),
+      el("button", {class: "danger", disabled: !g.slots.length, onclick: () => {
+        if (confirm(`Clear ${g.name}? All ${g.slots.length} members go back to the Players list.`)) op({op: "clearGroup", gid: g.id});
+      }}, "Clear group")));
+}
+function rosterView(g) {
+  if (!officer) return membersCard(g);   // viewers: no add / settings column
+  return el("div", {class: "two"}, el("div", {}, membersCard(g)), el("div", {}, addCard(g), settingsCard(g)));
+}
+function copyGroup(g) {
+  const all = members(g);
+  const label = x => x.cls === "Unknown" ? `${x.name} (?)` : `${x.name} (${SHORT[x.s.spec] || x.s.spec} ${x.cls})`;
+  const sorted = xs => xs.sort((a, b) => a.cls.localeCompare(b.cls) || a.name.localeCompare(b.name));
+  const active = all.filter(x => !x.s.bench), benched = all.filter(x => x.s.bench);
+  const lines = [`**${g.name}** (${active.length}/${g.size})` + (g.leader ? ` — Raid leader: ${g.leader}` : "")];
+  for (const role of ROLES) {
+    const rs = sorted(active.filter(x => roleOf(x.cls, x.s.spec) === role));
+    if (rs.length) lines.push(`${ROLE_LABEL[role]} (${rs.length}): ` + rs.map(label).join(", "));
+  }
+  if (benched.length) lines.push(`Bench / rotation (${benched.length}): ` + sorted(benched).map(label).join(", "));
+  const text = lines.join("\n");
+  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject())
+    .then(() => toast("Copied " + g.name + " to the clipboard", true)).catch(() => prompt("Copy this:", text));
+}
+
+// ---------- schedule (as on the schedule page, for one group) ----------
+const BLANK = () => ({days: [], time: "", images: Array(IMAGE_SLOTS).fill(""), image: null, channelId: "", title: "", description: ""});
+const savedSchedule = g => ({...BLANK(), ...(g.schedule || {}), images: [...(g.schedule?.images || []), ...Array(IMAGE_SLOTS).fill("")].slice(0, IMAGE_SLOTS)});
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+async function sendRequest(kind, g, date) {
+  const id = g.id + "_" + date, verb = kind === "create_event" ? "created" : "deleted";
+  if (!officer) return;
+  REQS.set(id, {kind, status: "new"}); refreshLive();
+  const fail = msg => { REQS.set(id, {kind, status: "error", error: msg}); refreshLive(); toast(`Event not ${verb}: ` + msg); };
+  try {
+    const ref = await newRequest({type: kind, gid: g.id, date},
+      ["events", `Asked the bot to ${kind === "create_event" ? "post" : "delete"} ${g.name}'s event for ${date}`]);
+    const stop = onSnapshot(ref, snap => {
+      const r = snap.data(); if (!r) return;
+      if (r.status === "error") { stop(); fail(r.error || "the bot reported an error"); return; }
+      REQS.set(id, {kind, status: r.status});
+      if (r.status === "done") {
+        stop(); REQS.delete(id);
+        toast(kind === "delete_event" ? (r.result?.gone ? "Removed: the event was already deleted in Discord" : `Event deleted for ${g.name}`)
+          : r.result?.existing ? "That event already exists" : `Event posted for ${g.name}`, true);
+      }
+      refreshLive();
+    }, err => fail(err.message));
+  } catch (e) { fail(botError(e)); }
+}
+function eventCell(g, s, d, past, dirty) {
+  const date = dateKey(d), id = g.id + "_" + date, ev = EVENTS.get(id), rq = REQS.get(id);
+  const busy = rq && (rq.status === "new" || rq.status === "working");
+  const errBox = rq?.status === "error" ? el("span", {class: "err", title: rq.error}, "⚠ " + rq.error) : null;
+  if (busy) return el("span", {class: "small"}, !botOnline() ? "Queued · the bot is offline" : rq.kind === "delete_event" ? "Deleting…" : "Creating…");
+  if (ev) {
+    const link = el("a", {class: "posted", href: ev.url, target: "_blank", rel: "noopener", title: "Open the event in Discord"}, "✓ Posted");
+    if (!officer) return link;
+    return el("span", {class: "row", style: "gap:6px"}, errBox, link,
+      el("button", {class: "mini", title: "Who of the group has signed up, and remind the others", onclick: () => openSignups(g, d)}, "Sign-ups"),
+      el("button", {class: "mini", title: "Delete this event in Discord", onclick: () => {
+        if (confirm(`Delete ${g.name}'s event on ${fmtDate(d)}?`)) sendRequest("delete_event", g, date); }}, "Delete"));
+  }
+  if (past || !officer) return el("span", {class: "small"}, past ? "" : "no event yet");
+  const why = dirty ? "Save the schedule first" : !s.channelId ? "Set the Discord channel first" : !s.time ? "Set the start time first" : "";
+  const btn = el("button", {class: "mini", disabled: !!why, title: why || "Post this raid's Raid-Helper event in the group's channel",
+    onclick: () => sendRequest("create_event", g, date)}, "Create event");
+  return errBox ? el("span", {class: "row", style: "gap:6px"}, errBox, btn) : btn;
+}
+const COMING_NOT = ["Absence"], COMING_MAYBE = ["Tentative", "Late", "Bench"];
+function signupTag(m) {
+  if (!m.signup) return el("span", {class: "tag"}, m.discordId ? "✗ not signed up" : "not signed up · no Discord match");
+  const c = m.signup.className, sp = m.signup.specName;
+  if (COMING_NOT.includes(c)) return el("span", {class: "tag no"}, c);
+  if (COMING_MAYBE.includes(c)) return el("span", {class: "tag maybe"}, c);
+  return el("span", {class: "tag yes"}, "✓ " + c + (sp ? " · " + sp : ""));
+}
+function openSignups(g, d) {
+  const date = dateKey(d), ev = EVENTS.get(g.id + "_" + date), s = savedSchedule(g), dlg = $("#suDlg");
+  $("#suTitle").textContent = `${g.name} · ${fmtDate(d)}${s.time ? " " + s.time : ""} · sign-ups`;
+  const body = $("#suBody"), foot = $("#suFoot"), picked = new Set();
+  let data = null;
+  const text = el("textarea", {maxlength: 1500, style: "min-height:80px",
+    value: `Hey! ${g.name} raids on ${fmtDate(d)}${s.time ? " at " + s.time : ""} and you haven't signed up yet. ` +
+      `Please sign up (or mark yourself absent) here: ${ev?.url || ""}`});
+  const mode = el("select", {}, el("option", {value: "dm"}, "Direct message to each"), el("option", {value: "channel"}, "One message in the group's channel, mentioning them"));
+  const sendBtn = el("button", {class: "primary", onclick: send}, "Send");
+  const note = el("span", {class: "small"});
+  function draw() {
+    if (!data) return;
+    const ms = data.members, n = k => ms.filter(k).length;
+    const signed = n(m => m.signup && !COMING_NOT.includes(m.signup.className));
+    body.replaceChildren(
+      el("div", {class: "sum"},
+        el("span", {class: "tag yes"}, `${signed} signed up`),
+        el("span", {class: "tag no"}, `${n(m => m.signup && COMING_NOT.includes(m.signup.className))} absent`),
+        el("span", {class: "tag"}, `${n(m => !m.signup)} not signed up`),
+        el("span", {class: "small"}, `of ${ms.length} in the group · ${data.signups} sign-ups on the event`)),
+      el("div", {class: "row", style: "gap:6px"}, el("span", {class: "small"}, "Select:"),
+        el("button", {class: "mini", onclick: () => { picked.clear(); ms.filter(m => m.discordId && !m.signup).forEach(m => picked.add(m.discordId)); draw(); }}, "not signed up"),
+        el("button", {class: "mini", onclick: () => { ms.filter(m => m.discordId).forEach(m => picked.add(m.discordId)); draw(); }}, "everyone"),
+        el("button", {class: "mini", onclick: () => { picked.clear(); draw(); }}, "nobody")),
+      el("table", {class: "su"}, ms.map(m => {
+        const can = !!m.discordId;
+        return el("tr", {class: can ? "" : "off"},
+          el("td", {style: "width:24px"}, el("input", {type: "checkbox", disabled: !can, checked: picked.has(m.discordId),
+            title: can ? "" : "No Discord member found for this character, so the bot can't message them",
+            onchange: e => { e.target.checked ? picked.add(m.discordId) : picked.delete(m.discordId); draw(); }})),
+          el("td", {}, el("b", {}, m.name), " ", el("span", {class: "small"}, m.cls || ""), m.bench ? el("span", {class: "tag", style: "margin-left:6px"}, "bench") : ""),
+          el("td", {class: "small"}, m.discordName || (m.discordId ? "member " + m.discordId.slice(-4) : "—")),
+          el("td", {style: "text-align:right"}, signupTag(m)));
+      })),
+      data.others.length ? el("div", {class: "small"}, el("b", {}, "Signed up but not in this group: "),
+        data.others.map(o => o.name + (o.className ? ` (${o.className})` : "")).join(", ")) : "",
+      el("div", {}, el("div", {class: "lbl"}, "Reminder"), text));
+    sendBtn.textContent = `Send to ${picked.size}`;
+    sendBtn.disabled = !picked.size;
+  }
+  async function load() {
+    data = null; picked.clear();
+    body.replaceChildren(el("div", {class: "small"}, botOnline() ? "Asking the bot…" : "Waiting for the bot (it looks offline)…"));
+    try {
+      data = await askBot({type: "signup_status", gid: g.id, date});
+      data.members.filter(m => m.discordId && !m.signup).forEach(m => picked.add(m.discordId));
+      draw();
+    } catch (e) { body.replaceChildren(el("div", {class: "err", style: "white-space:normal;max-width:none"}, "Couldn't check: " + botError(e))); }
+  }
+  async function send() {
+    const to = [...picked];
+    if (!confirm(`Send this reminder to ${to.length} member(s)?`)) return;
+    sendBtn.disabled = true; note.textContent = "Sending…";
+    try {
+      const r = await askBot({type: "send_reminder", gid: g.id, date, to, text: text.value, mode: mode.value},
+        ["reminders", `Sent a sign-up reminder for ${g.name}'s raid on ${date} to ${to.length} member(s) ` + (mode.value === "dm" ? "by DM" : "in the channel")]);
+      const name = id => (data.members.find(m => m.discordId === id) || {}).name || id;
+      note.textContent = `Sent to ${r.sent.length}.` + (r.failed.length ? ` Couldn't DM ${r.failed.map(name).join(", ")} (they don't accept DMs): try the channel option for them.` : "");
+      toast(`Reminder sent to ${r.sent.length}`, true);
+      picked.clear(); r.failed.forEach(id => picked.add(id)); draw();
+    } catch (e) { note.textContent = "Not sent: " + botError(e); sendBtn.disabled = false; }
+  }
+  foot.replaceChildren(mode, sendBtn, note);
+  $("#suRefresh").onclick = load;
+  $("#suClose").onclick = () => dlg.close();
+  dlg.showModal();
+  load();
+}
+// pictures: shrunk to a JPEG here, published by the bot on this website (upload_image request)
+const FRESH = new Map();
+const MAX_UPLOAD = 640000;
+function shrink(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let w = img.naturalWidth, h = img.naturalHeight;
+      const k = Math.min(1, 1280 / w, 1280 / h); w = Math.round(w * k); h = Math.round(h * k);
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+      for (const q of [0.88, 0.8, 0.7, 0.6, 0.5, 0.4]) {
+        const b64 = c.toDataURL("image/jpeg", q).split(",")[1];
+        if (b64.length * 3 / 4 <= MAX_UPLOAD) return resolve(b64);
+      }
+      reject(new Error("the picture is too big even after shrinking"));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("that file isn't a picture the browser can read")); };
+    img.src = url;
+  });
+}
+async function uploadPicture(g, file) {
+  const data = await shrink(file);
+  const ref = await newRequest({type: "upload_image", gid: g.id, data}, ["pictures", `Uploaded an event picture for ${g.name}`]);
+  return new Promise((resolve, reject) => {
+    const stop = onSnapshot(ref, snap => {
+      const r = snap.data(); if (!r) return;
+      if (r.status === "error") { stop(); reject(new Error(r.error || "the bot reported an error")); }
+      if (r.status === "done") { stop(); FRESH.set(r.result.url, Date.now()); resolve(r.result.url); }
+    }, err => reject(err));
+  });
+}
+function scheduleView(g) {
+  // a card with unsaved changes is kept, so typing isn't interrupted by other people's edits
+  if (draft && draft.gid === g.id && scheduleCard) { scheduleCard.refresh(); return scheduleCard; }
+  scheduleCard = buildScheduleCard(g);
+  return scheduleCard;
+}
+function buildScheduleCard(g) {
+  const sch = () => draft && draft.gid === g.id ? draft.s : savedSchedule(g);
+  const edit = fn => { const d = structuredClone(sch()); fn(d); draft = same(d, savedSchedule(g)) ? null : {gid: g.id, s: d}; refresh(); };
+  const ro = !officer;
+  const nextBox = el("div", {class: "next"}), imgGrid = el("div", {class: "imgs"}), preview = el("div");
+  const chg = el("span", {class: "chg", style: "display:none"}, "unsaved");
+  const saveBtn = el("button", {class: "primary", onclick: async () => {
+    saveBtn.disabled = true;
+    if (await op({op: "setSchedule", gid: g.id, schedule: draft.s})) { draft = null; scheduleCard = null; toast(`Saved ${g.name}'s schedule`, true); render(); }
+    else refresh();
+  }}, "Save");
+  const discardBtn = el("button", {onclick: () => { draft = null; scheduleCard = null; render(); }}, "Discard");
+  const dayBtns = WEEK.map(d => el("button", {class: "day", disabled: ro, onclick: () => {
+    if (!sch().days.includes(d) && sch().days.length >= MAX_RAID_DAYS) { toast(`At most ${MAX_RAID_DAYS} raid days a week`); return; }
+    edit(s => { s.days = s.days.includes(d) ? s.days.filter(x => x !== d) : [...s.days, d].sort(); });
+  }}, DAY_SHORT[d]));
+  function refresh() {
+    const s = sch(), dirty = !!(draft && draft.gid === g.id);
+    dayBtns.forEach((b, i) => b.classList.toggle("on", s.days.includes(WEEK[i])));
+    chg.style.display = dirty ? "" : "none";
+    saveBtn.disabled = !dirty; discardBtn.disabled = !dirty;
+    if (!s.days.length) nextBox.replaceChildren(el("span", {class: "small"}, "Pick the group's raid days to see the dates."));
+    else {
+      const {today, weeks} = upcoming(s.days);
+      const nextDate = weeks.flatMap(w => w.dates).find(d => d >= today);
+      nextBox.replaceChildren(...weeks.flatMap((w, i) => [
+        el("div", {class: "wk"}, `${i === 0 ? "This lockout" : i === 1 ? "Next lockout" : "Lockout"} · reset ${fmtDate(w.start)}`),
+        ...w.dates.map((d, j) => el("div", {class: "raid"}, el("span", {class: "dn"}, `Day ${j + 1}`),
+          el("span", {class: d < today ? "past" : +d === +nextDate ? "soon" : ""}, fmtDate(d) + (s.time ? " " + s.time : "")),
+          el("span", {class: "spacer"}), eventCell(g, s, d, d < today, dirty)))]));
+    }
+    imgGrid.replaceChildren(...s.images.map((u, i) => {
+      const slot = el("div", {class: "slot" + (s.image === i && u ? " sel" : ""), title: u ? (s.image === i ? "Used for events" : (ro ? "" : "Click to use this picture")) : "Empty slot",
+        onclick: () => { if (!ro && u) edit(x => { x.image = i; }); }}, el("span", {class: "n"}, String(i + 1)));
+      if (u) slot.append(el("img", {src: u, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onerror: e => {
+        if (Date.now() - (FRESH.get(u) || 0) < 4 * 60e3) { setTimeout(() => { e.target.src = u + "?t=" + Date.now(); }, 15e3); return; }
+        e.target.remove(); slot.classList.add("bad"); slot.append("can't load");
+      }}));
+      else slot.append(ro ? "" : "empty");
+      return slot;
+    }));
+    const pick = s.image != null ? s.images[s.image] : "";
+    preview.replaceChildren(pick ? el("div", {class: "preview"}, el("img", {src: pick, alt: "", referrerpolicy: "no-referrer"})) : "");
+  }
+  const s0 = sch();
+  const card = el("div", {class: "two"},
+    el("div", {},
+      el("section", {class: "card"},
+        el("div", {class: "chead"}, el("span", {class: "ttl"}, "Raid times"),
+          el("span", {class: "spacer"}), chg),
+        el("div", {class: "sec"}, el("div", {class: "lbl"}, "Raid days"), el("div", {class: "days"}, dayBtns),
+          el("div", {class: "row", style: "margin-top:8px"}, el("span", {class: "small"}, "Start"),
+            el("input", {type: "time", value: s0.time, disabled: ro, oninput: e => edit(s => { s.time = e.target.value; })}))),
+        el("div", {class: "sec"}, el("div", {class: "lbl"}, "Calendar · next raids and their Discord events"), nextBox),
+        el("div", {class: "foot editonly"}, el("span", {class: "spacer"}), discardBtn, saveBtn))),
+    el("div", {},
+      el("section", {class: "card"},
+        el("div", {class: "chead"}, el("span", {class: "ttl"}, "Event")),
+        el("div", {class: "sec"},
+          el("div", {class: "row"}, el("input", {type: "text", maxlength: 80, placeholder: `Title (default: ${g.name})`, value: s0.title, disabled: ro,
+            oninput: e => edit(s => { s.title = e.target.value; })})),
+          el("div", {class: "row", style: "margin-top:6px"}, el("input", {type: "text", inputmode: "numeric", placeholder: "Discord channel ID", value: s0.channelId, disabled: ro,
+            title: "Discord: right-click the channel → Copy Channel ID (needs Developer Mode)", oninput: e => edit(s => { s.channelId = e.target.value.trim(); })})),
+          el("div", {class: "small", style: "margin-top:4px"}, "Channel where this group's events and calendar are posted."),
+          el("div", {style: "margin-top:6px"}, el("textarea", {maxlength: 1000, placeholder: "Event description (optional)", value: s0.description, disabled: ro,
+            oninput: e => edit(s => { s.description = e.target.value; })}))),
+        el("div", {class: "sec"}, el("div", {class: "lbl"}, "Pictures", el("span", {style: "text-transform:none;letter-spacing:0"}, "· the highlighted one is used for events")),
+          imgGrid,
+          el("div", {class: "imgedit editonly"}, s0.images.map((u, i) => {
+            const setLink = v => edit(s => {
+              s.images[i] = v;
+              if (s.images[i] && s.image == null) s.image = i;
+              if (!s.images[i] && s.image === i) { const f = s.images.findIndex(Boolean); s.image = f < 0 ? null : f; }
+            });
+            const inp = el("input", {type: "text", placeholder: "https://… picture link, or Upload", value: u, oninput: e => setLink(e.target.value.trim())});
+            const file = el("input", {type: "file", accept: "image/*", style: "display:none", onchange: async e => {
+              const f = e.target.files[0]; e.target.value = "";
+              if (!f) return;
+              up.disabled = true; up.textContent = botOnline() ? "Uploading…" : "Waiting for the bot…";
+              try {
+                const url = await uploadPicture(g, f);
+                inp.value = url; setLink(url);
+                toast(`Picture ${i + 1} uploaded: press Save to keep it (it shows up in about a minute)`, true);
+              } catch (err) { toast("Upload failed: " + botError(err)); }
+              finally { up.disabled = false; up.textContent = "Upload"; }
+            }});
+            const up = el("button", {class: "mini", title: "Upload a picture from your computer; it is published on this website", onclick: () => file.click()}, "Upload");
+            return el("div", {class: "row"}, el("span", {}, String(i + 1)), inp, up, file);
+          }), el("div", {class: "small"}, "Upload a picture, or paste a permanent link (e.g. Wowhead). Discord attachment links expire after a day.")),
+          preview))));
+  card.refresh = refresh;
+  refresh();
+  return card;
+}
+
+// ---------- loot (view only; awards uploaded from the guild addon, see loot.html) ----------
+const OTHER_REASONS = new Set(["disenchant", "bank"]);
+const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
+const ITEM_NAMES = {};
+const ITEM_URL = id => `https://www.wowhead.com/classic/item=${id}`;
+const toDate = t => new Date(t * 1000);
+const itemId = a => a.itemID || Number((/^item:(\d+)/.exec(a.item || "") || [])[1]) || 0;
+const itemName = id => (ITEM_NAMES[id] && ITEM_NAMES[id].n) || (id ? `Item ${id}` : "Unknown item");
+const itemLink = id => id ? el("a", {href: ITEM_URL(id), target: "_blank", rel: "noopener",
+  style: ITEM_NAMES[id] && QUALITY[ITEM_NAMES[id].q] ? `color:${QUALITY[ITEM_NAMES[id].q]}` : null}, itemName(id)) : itemName(0);
+const isOther = a => OTHER_REASONS.has(fold(a.reason));
+const clsOf = n => { const c = gchar(n) || (G && G.chars.find(x => fold(x.name) === fold(n))); return c ? c.cls : "Unknown"; };
+function cleanAward(id, d) {
+  if (!d || typeof d.t !== "number" || typeof d.winner !== "string" || !d.winner) return null;
+  const str = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
+  const iid = Number.isInteger(d.itemID) && d.itemID > 0 ? d.itemID : Number((/^item:(\d+)/.exec(str(d.item, 200)) || [])[1]) || 0;
+  if (iid && typeof d.name === "string" && d.name.trim())
+    ITEM_NAMES[iid] = {n: d.name.trim().slice(0, 100), q: Number.isInteger(d.q) && d.q >= 0 && d.q <= 7 ? d.q : null};
+  return {id, t: d.t, sid: str(d.sid, 80), gid: str(d.gid, 20), group: str(d.group, 24), instance: str(d.instance, 60),
+    boss: str(d.boss, 60), item: str(d.item, 200), itemID: iid, winner: d.winner.slice(0, 40), response: str(d.response, 16),
+    rcode: Number.isInteger(d.rcode) ? d.rcode : 0, reason: str(d.reason, 40), given: Number.isInteger(d.given) ? d.given : 0,
+    void: d.void === true, replaced: Array.isArray(d.replaced) ? d.replaced.filter(x => typeof x === "string").slice(0, 2) : []};
+}
+// The group's awards: those with its id, plus those whose group name didn't resolve to an id (gid "") but carry its
+// name. Two single-field queries (no composite index needed), sorted here.
+function lootFor(g) {
+  if (LOOT.has(g.id)) return LOOT.get(g.id);
+  if (LOCAL && !localTest) return {list: [], err: ""};
+  LOOT.set(g.id, null);
+  Promise.all([getDocs(query(collection(db, "loot"), where("gid", "==", g.id))),
+               getDocs(query(collection(db, "loot"), where("group", "==", g.name)))]).then(([a, b]) => {
+    const byId = new Map();
+    for (const d of a.docs) byId.set(d.id, d);
+    for (const d of b.docs) if (!d.data().gid) byId.set(d.id, d);
+    const list = [...byId.values()].map(d => cleanAward(d.id, d.data())).filter(Boolean).sort((x, y) => y.t - x.t);
+    LOOT.set(g.id, {list, err: ""});
+  }).catch(e => {
+    LOOT.set(g.id, {list: [], err: denied(e) ? "The loot history can't be read yet: its Firestore rules aren't published." : "Could not load the loot: " + e.message});
+  }).finally(() => { if (GID === g.id) render(); });
+  return null;
+}
+function answerTag(a) {
+  if (isOther(a)) return el("span", {class: "tag de"}, a.reason);
+  const kids = [];
+  if (a.response) kids.push(el("span", {class: "tag " + (a.rcode === 1 ? "need" : "off")}, a.response));
+  if (a.reason) kids.push(" ", a.reason);
+  if (!a.given) kids.push(" ", el("span", {class: "tag wait", title: "Not handed over yet (or not confirmed)"}, "pending"));
+  return kids;
+}
+function lootView(g) {
+  const L = lootFor(g);
+  if (!L) return el("div", {class: "msg"}, "Loading the loot…");
+  const q = fold(UI.lootQ.trim());
+  const rows = L.list.filter(a => !a.void && (UI.lootOther || !isOther(a))
+    && (!q || fold(`${a.winner} ${itemName(itemId(a))} ${itemId(a)} ${a.boss} ${a.instance} ${a.response} ${a.reason}`).includes(q)));
+  // items per character (not disenchant / bank)
+  const per = {};
+  for (const a of L.list) if (!a.void && !isOther(a)) per[a.winner] = (per[a.winner] || 0) + 1;
+  const top = Object.entries(per).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const list = el("section", {class: "card"});
+  let night = null;
+  const nightKey = a => a.sid || toDate(a.t).toDateString();
+  for (let i = 0; i < rows.length; i++) {
+    const a = rows[i], d = toDate(a.t), k = nightKey(a);
+    if (k !== night) {
+      night = k;
+      let n = 0; for (let j = i; j < rows.length && nightKey(rows[j]) === k; j++) n++;
+      const where_ = [...new Set(rows.slice(i, i + n).map(x => x.instance).filter(Boolean))].join(", ");
+      list.append(el("div", {class: "night"}, el("b", {}, d.toLocaleDateString(undefined, {weekday: "short", year: "numeric", month: "short", day: "numeric"})),
+        where_ ? el("span", {class: "small"}, where_) : null, el("span", {class: "small"}, `${n} item${n === 1 ? "" : "s"}`)));
+    }
+    const rep = a.replaced.map(s => itemId({item: s})).filter(Boolean);
+    list.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: d.toLocaleString()},
+      el("span", {class: "t"}, d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"})),
+      el("span", {class: "item"}, itemLink(itemId(a)), rep.length ? el("span", {class: "rep"}, "replaces ", rep.map((r, j) => [j ? ", " : "", itemLink(r)])) : null),
+      el("span", {class: "win", style: `color:var(--${clsOf(a.winner)})`}, a.winner),
+      el("span", {class: "ans"}, answerTag(a)),
+      el("span", {class: "boss"}, a.boss || a.instance || "")));
+  }
+  if (!rows.length) list.append(el("div", {class: "empty"}, L.err ? "" : L.list.length ? "No award matches." : "No loot recorded for this group yet. Awards from the guild addon's loot council show up here."));
+  const filters = el("section", {class: "card"}, el("div", {class: "filters"},
+    el("input", {type: "search", id: "lootq", placeholder: "Search items, players, bosses…", value: UI.lootQ, oninput: e => { UI.lootQ = e.target.value; render(); }}),
+    el("label", {title: "Show items given to the disenchanter or the guild bank"}, el("input", {type: "checkbox", checked: UI.lootOther,
+      onchange: e => { UI.lootOther = e.target.checked; render(); }}), "Disenchant / bank"),
+    el("button", {class: "mini", title: "Load again", onclick: () => { LOOT.delete(g.id); render(); }}, "↻"),
+    el("a", {href: "loot.html", class: "small"}, "All groups →")));
+  const side = el("section", {class: "card"}, el("div", {class: "chead"}, el("span", {class: "ttl"}, "Items per player")),
+    top.length ? el("div", {class: "scroll", style: "padding:4px 0"}, top.map(([n, c]) => el("div", {class: "cand"},
+      el("span", {class: "name", style: `color:var(--${clsOf(n)})`}, n), el("span", {class: "acts small"}, String(c)))))
+      : el("div", {class: "empty"}, "Nothing yet."));
+  return [L.err ? el("div", {class: "banner"}, L.err) : null, el("div", {class: "two"}, el("div", {}, filters, list), el("div", {}, side))].filter(Boolean);
+}
+
+// ---------- activity (officers: the group's audit log entries) ----------
+const AREA_LABEL = {roster: "Roster", schedule: "Schedule", events: "Events", reminders: "Reminders", pictures: "Pictures", matching: "Matching", bot: "Bot"};
+async function loadAudit() {
+  if (LOCAL || auditLoading) return;
+  auditLoading = true;
+  try {
+    const snap = await getDocs(query(collection(db, "audit"), orderBy("at", "desc"), limit(auditShown)));
+    AUDIT = snap.docs.map(d => ({id: d.id, ...d.data({serverTimestamps: "estimate"})}));
+    auditFull = snap.size < auditShown; auditErr = "";
+  } catch (e) { AUDIT = []; auditErr = denied(e) ? "Not allowed to read the audit log." : "Could not load: " + e.message; }
+  auditLoading = false;
+  render();
+}
+function activityView(g) {
+  if (AUDIT == null && !LOCAL) { loadAudit(); return el("section", {class: "card"}, el("div", {class: "empty"}, "Loading…")); }
+  const rows = (AUDIT || []).filter(e => e.gid === g.id);
+  const at = e => e.at && e.at.toDate ? e.at.toDate() : null;
+  return el("section", {class: "card"},
+    el("div", {class: "chead"}, el("span", {class: "ttl"}, "Recent changes"),
+      el("span", {class: "small"}, `${rows.length} changes to ${g.name} in the last ${(AUDIT || []).length} site changes`),
+      el("span", {class: "spacer"}), el("button", {class: "mini", disabled: auditLoading, onclick: loadAudit}, "↻"),
+      el("a", {href: "audit.html", class: "small"}, "Full audit log →")),
+    auditErr ? el("div", {class: "banner", style: "margin:10px 14px"}, auditErr) : null,
+    rows.map(e => { const d = at(e); return el("div", {class: "a"},
+      el("span", {class: "t"}, d ? d.toLocaleString(undefined, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "…"),
+      el("span", {class: "who"}, e.who, " ", el("span", {class: "small"}, AREA_LABEL[e.area] || e.area)),
+      el("span", {class: "txt"}, e.text)); }),
+    !rows.length && !auditErr ? el("div", {class: "empty"}, "No changes to this group in the loaded entries.") : null,
+    auditFull ? null : el("div", {class: "foot"}, el("span", {class: "spacer"}),
+      el("button", {class: "mini", onclick: () => { auditShown += 300; loadAudit(); }}, "Look further back"), el("span", {class: "spacer"})));
+}
+
+// ---------- live parts (events, bot status) ----------
+// a focused dropdown or text field would close / lose its text if the page were rebuilt under it: wait until it loses focus
+let pending = false;
+// (search boxes have an id and get their focus back after a rebuild; other fields would lose what is being typed)
+const busyInput = () => { const a = document.activeElement;
+  return !!(a && a.closest("main") && (a.tagName === "SELECT" || a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && !a.id))); };
+document.addEventListener("focusout", () => setTimeout(() => { if (pending && !busyInput()) { pending = false; render(); } }, 0));
+function refreshLive() {
+  renderMode();
+  if (document.querySelector("dialog[open]")) return;
+  if (draft && scheduleCard) scheduleCard.refresh();
+  else if (!busyInput()) render();
+}
+
+// ---------- officer unlock ----------
+function wireUnlock() {
+  $("#modeBtn").onclick = async () => {
+    if (localTest) { if (confirm("Leave local test mode? Your test edits are thrown away.")) location.reload(); return; }
+    if (officer) { if (confirm("Lock editing on this browser? You'll need your officer key to edit again.")) { await access.lock(); } return; }
+    $("#officerKey").value = ""; $("#unlockDlg").showModal(); $("#officerKey").focus();
+  };
+  $("#unlockCancel").onclick = () => $("#unlockDlg").close();
+  if (LOCAL_HOST) $("#unlockForm .db").append(el("span", {class: "small"},
+    "Running locally: the key ", el("b", {}, LOCAL_KEY), " opens a test mode where nothing is saved."));
+  $("#unlockForm").onsubmit = async e => {
+    e.preventDefault();
+    if (LOCAL_HOST && $("#officerKey").value.trim() === LOCAL_KEY) { $("#unlockDlg").close(); startLocalTest(); return; }
+    const btn = $("#unlockOk"); btn.disabled = true;
+    try { await access.unlock($("#officerKey").value); $("#unlockDlg").close(); toast("Editing unlocked on this browser", true); }
+    catch (err) { toast(err.code === "wrong-key" || err.code === "not-set-up" ? err.message : "Could not unlock: " + (err.message || err.code)); }
+    finally { btn.disabled = false; }
+  };
+}
+
+// ---------- start ----------
+GID = new URLSearchParams(location.search).get("g") || pref("dashGroup", null);
+window.addEventListener("beforeunload", e => { if (draft) { e.preventDefault(); e.returnValue = ""; } });
+const app = initializeApp(firebaseConfig);
+db = initializeFirestore(app, {ignoreUndefinedProperties: true});
+ROSTER = doc(db, "rosters", "main");
+const stops = [];
+stops.push(onSnapshot(ROSTER, snap => {
+  if (LOCAL) return;
+  if (!snap.exists()) { $("#app").replaceChildren(el("div", {class: "msg"}, "The roster hasn't been created yet.")); return; }
+  const d = snap.data();
+  if (d.schema !== SCHEMA || !isCurrentState(d.state)) { $("#app").replaceChildren(el("div", {class: "msg"}, "The roster is being updated to a new format. Reload this page in a minute.")); return; }
+  const renamed = S && group() && d.state.groups.find(x => x.id === GID)?.name !== group().name;
+  S = d.state; VERSION = d.version;
+  if (renamed) LOOT.delete(GID);
+  if (!busyInput()) render(); else pending = true;
+}, err => $("#app").replaceChildren(el("div", {class: "msg"}, "Could not load: " + err.message))));
+stops.push(onSnapshot(doc(db, "guild", "roster"), snap => { if (LOCAL) return; GRAW = snap.exists() ? snap.data() : {}; G = indexGuild(GRAW); render(); },
+  () => { G = indexGuild({}); render(); }));
+stops.push(onSnapshot(collection(db, "raidEvents"), snap => {
+  if (LOCAL) return;
+  EVENTS.clear(); snap.forEach(d => EVENTS.set(d.id, d.data())); refreshLive();
+}, () => {}));
+access = officerAccess(app, db);
+wireUnlock();
+access.watch(ok => {
+  if (LOCAL) return;
+  officer = ok; AUDIT = null; scheduleCard = null; draft = null;
+  if (stopBot) { stopBot(); stopBot = null; }
+  botSeen = undefined;
+  if (ok) stopBot = onSnapshot(doc(db, "botconfig", "status"), snap => { botSeen = snap.data()?.seenAt ?? null; refreshLive(); }, () => {});
+  render();
+});
+setInterval(() => { if (officer) renderMode(); }, 60e3);
+new ResizeObserver(() => document.documentElement.style.setProperty("--hdr", $("header").offsetHeight + "px")).observe($("header"));
+
+// local testing with sample data (nothing is written to Firestore; edits stay on the page):
+//   groupPreview({roster: <state>, guild: <guild/roster doc>, events: {"g1_2026-12-10": {url}}, loot: [<loot docs with id>],
+//                 audit: [<entries, at as ms>], officer: true, gid: "g1", fakeBot: fields => result})
+window.groupPreview = ({roster, guild = {chars: []}, events = {}, loot = [], audit = [], officer: asOfficer = true, gid, fakeBot} = {}) => {
+  LOCAL = true; stops.forEach(f => f()); if (stopBot) stopBot();
+  S = roster; VERSION = 1; GRAW = guild; G = indexGuild(guild); officer = asOfficer; botSeen = Date.now();
+  EVENTS.clear(); for (const [k, v] of Object.entries(events)) EVENTS.set(k, v);
+  LOOT.clear();
+  const all = loot.map((d, i) => cleanAward(d.id || "p" + i, d)).filter(Boolean).sort((x, y) => y.t - x.t);
+  for (const g of S.groups) LOOT.set(g.id, {list: all.filter(a => a.gid === g.id || (!a.gid && a.group === g.name)), err: ""});
+  AUDIT = audit.map(e => ({...e, at: e.at ? {toDate: () => new Date(e.at)} : null})); auditFull = true; auditErr = "";
+  window.groupPreview.fakeBot = fakeBot;
+  draft = null; scheduleCard = null;
+  go(gid || (S.groups[0] && S.groups[0].id));
+};
+
+// the local test unlock (see LOCAL_KEY): stop listening to the live data and edit a copy of what's loaded
+function startLocalTest() {
+  if (!S) { toast("Wait for the roster to load first"); return; }
+  LOCAL = true; localTest = true; stops.forEach(f => f()); if (stopBot) { stopBot(); stopBot = null; }
+  S = structuredClone(S); officer = true; botSeen = undefined;
+  AUDIT = []; auditFull = true; auditErr = ""; draft = null; scheduleCard = null;
+  window.groupPreview.fakeBot = null;
+  render();
+  toast("Local test: edit freely, nothing is saved or sent to the bot. Reload to start over.", true);
+}
+</script>
+</body>
+</html>

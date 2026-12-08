@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hysteria Raid Roster</title>
+<link rel="stylesheet" href="nav.css?v=3">
+<script src="nav.js?v=3" defer></script>
 <link rel="icon" type="image/png" href="hysteria-logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
@@ -59,6 +61,7 @@ body.nobench #bench{display:none}
 .filters{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .filters input[type=text]{flex:1;min-width:120px}
 .chipbtn{font-size:12px;padding:3px 8px;border-radius:999px}
+#anToggle{white-space:nowrap}
 .chipbtn.on{background:#2a3b5c;border-color:#3d5687}
 .clshead{margin:10px 4px 4px;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.6px;display:flex;gap:6px;align-items:center}
 .ch{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;border:1px solid transparent}
@@ -82,8 +85,24 @@ body.nobench #bench{display:none}
 .person .pname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ch.sub{margin-left:12px}
 .viewtabs .chipbtn{flex:1}
-#guildInfo,#flagInfo{margin-top:6px}
 #flagInfo{color:#ffb35c}
+/* Players title row: guild-list info popover + add-by-name button */
+.hdrrow{position:relative}
+#bench .hdrrow #benchCount{flex:0 1 auto}
+.hicon{flex:none;width:24px;height:24px;padding:0;display:inline-flex;align-items:center;justify-content:center;line-height:1;font-size:16px;color:var(--accent);border-color:#3d5687}
+.hicon:hover{color:var(--accent);border-color:var(--accent)}
+.hicon.on{background:#2a3b5c;border-color:var(--accent)}
+.hicon.round{border-radius:50%;font:italic 700 14px/1 Georgia,serif;color:var(--muted);border-color:var(--line)}
+.hicon.round.warn{color:#ffb35c;border-color:#6b4a23}
+.ro .hicon.round.warn{color:var(--muted);border-color:var(--line)}
+.hicon[hidden]{display:none}
+.infopop{display:none;position:absolute;left:0;right:0;top:100%;padding-top:6px;z-index:40}
+.infopop.open,#infoBtn:focus-visible+.infopop{display:block}
+@media (hover:hover){.infowrap:hover .infopop{display:block}}
+@media (min-width:2800px){.hicon{width:26px;height:26px}.infobox{font-size:16px}}
+.infobox{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+.infobox>div:empty{display:none}
+.infobox>div+div{margin-top:6px}
 .slot.flag .name{font-style:italic}
 .slot.flag{border-color:#6b4a23;border-style:dashed}
 .slot.linkdrop{outline:2px solid var(--gold);outline-offset:-2px}
@@ -118,6 +137,12 @@ body.nobench #bench{display:none}
 .pick{position:relative;display:inline-flex;align-items:center;gap:3px;flex:none;border-radius:4px;cursor:pointer}
 .pick:hover{outline:1px solid var(--accent);outline-offset:1px}
 .pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;border:0;font-size:12px}
+.badge.pend{color:#8fb8ff;border-color:#2f4a7a;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.addname{display:none;border-bottom:1px solid var(--line);padding:4px 12px 10px}
+.addname.open{display:block}
+.addname .anrow{display:flex;gap:6px;margin-top:6px;align-items:center}
+.addname input[type=text],.addname select{flex:1 1 0;min-width:0}
+.addname label{display:flex;align-items:center;gap:4px;flex:none}
 .addpick{width:22px;height:20px;justify-content:center;color:var(--ok);font-weight:700;border:1px solid var(--line);background:var(--panel2)}
 .counts{display:flex;gap:10px;font-size:12px;margin-top:6px;flex-wrap:wrap}
 .counts b{font-weight:700}
@@ -166,23 +191,36 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .dlgfoot{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2b1e1e;border:1px solid #6b2f2f;color:#ffd0cc;padding:8px 14px;border-radius:8px;display:none;z-index:50;max-width:90vw}
 #toast.info{background:#1e2b22;border-color:#2f6b40;color:#d4f5dc}
+/* Players panel controls match the row text (14px) */
+#bench .colhead .chipbtn,#bench .colhead .small,#bench #benchCount{font-size:14px}
+#bench .colhead .chipbtn{padding:0 12px;min-height:32px}
+#bench input[type=text],#bench select{font-size:14px;min-height:32px}
+#bench input[type=checkbox]{width:16px;height:16px;margin:0 4px 0 0;vertical-align:-3px;accent-color:var(--accent)}
+#bench .colhead label.small{display:inline-flex;align-items:center}
+#bench .addname label{font-size:14px}
+#bench .addname button.primary{min-height:32px;font-size:14px;padding:0 14px}
+
 @media (min-width:2800px){
+  #bench .colhead .chipbtn,#bench .colhead .small,#bench #benchCount,#bench input[type=text],#bench select,#bench .addname label,#bench .addname button.primary{font-size:16px}
+  #bench .colhead .chipbtn,#bench input[type=text],#bench select,#bench .addname button.primary{min-height:38px}
+  #bench input[type=checkbox]{width:19px;height:19px}
+
   main{grid-template-columns:380px minmax(0,1fr)}
   body.nobench main{grid-template-columns:minmax(0,1fr)}
   #groups{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(300px,640px);justify-content:start;overflow-x:auto}
   h1{font-size:24px}
   .logo{width:48px;height:48px}
-  header .chipbtn,header .mode,header .small,header a{font-size:14px}
-  header .chipbtn{padding:4px 11px}
+  header .chipbtn,header .mode,header .small,header a,header .pgbtn{font-size:14px}
+  header .chipbtn,header .pgbtn{padding:4px 11px}
   .grphead .acts button.icon{font-size:17px;padding:3px 7px}
   .grphead .acts svg{width:16px;height:16px}
-  .col.grp .colbody{font-size:15px}
+  .col.grp .colbody,#bench .colbody{font-size:15px}
   .ch .name,.slot .name{font-size:17px}
   .specs{font-size:13px}
   .ico{width:23px;height:23px}
   .ico.cls,.clshead .ico.cls{width:25px;height:25px}
   .role{width:10px;height:10px}
-  .badge{font-size:12px;padding:1px 6px}
+  .badge,.rank{font-size:12px;padding:1px 6px}
   .ch,.slot{padding:5px 7px}
   .rolehead,.clshead{font-size:12px}
 }
@@ -194,6 +232,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   header{padding:8px 12px;gap:8px}
   header>.grouptoggles>.small,#groupToggles,#benchToggle{display:none}
   header>.grouptoggles,header>.spacer{display:none}
+  body[data-mview] header>.pgnav{display:none}
   header{flex-wrap:nowrap}
   h1{flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .status{flex:none}
@@ -216,7 +255,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   #mact>.mode.edit{color:var(--ok);border-color:#2f6b40}
   body:not([data-mview]) header{flex-wrap:wrap}
   .mhd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
-  #mview,#mact{display:flex;flex-wrap:wrap;gap:6px}
+  #mview,#mact,#mpages{display:flex;flex-wrap:wrap;gap:6px}
   #mview button{border-radius:999px;font-size:13px;padding:5px 12px;max-width:100%}
   #mview button span{display:block;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #mview button.hid{opacity:.5;text-decoration:line-through}
@@ -247,10 +286,6 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <span id="status" class="status"><span class="dot"></span><span id="statustxt">Loading…</span></span>
   <button id="modeBtn" class="mode" title="Officers: unlock editing with the officer key">🔒 View only · Officer unlock</button>
   <span class="spacer"></span>
-  <a id="scheduleLink" href="schedule.html" class="small" style="color:#8fb8ff" title="Each group's raid days, next raid dates, event pictures and channel">Raid schedule</a>
-  <a id="botLink" href="bot.html" class="small editonly" style="color:#8fb8ff" title="Discord bot chat settings (officers)">Bot settings</a>
-  <a id="auditLink" href="audit.html" class="small editonly" style="color:#8fb8ff" title="Every change made on the site: who, when, what (officers)">Audit log</a>
-  <a id="matchingLink" href="matching.html" class="small" style="display:none;color:#8fb8ff">Discord matching</a>
   <button id="benchToggle" class="chipbtn" title="Show / hide the Players list (only for you)">Players</button>
   <span class="grouptoggles"><span class="small">Show:</span><span id="groupToggles" class="grouptoggles"></span>
     <button id="addGroupBtn" class="chipbtn editonly" title="Create a new group for everyone">+ New group</button></span>
@@ -260,6 +295,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <div id="mpanel">
     <div class="mhd"><span>View</span><button id="mclose">✕ Close</button></div>
     <div id="mview"></div>
+    <div class="mhd"><span>Pages</span></div>
+    <div id="mpages"></div>
     <div class="mhd"><span>Actions</span></div>
     <div id="mact"></div>
   </div>
@@ -267,7 +304,10 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 <main id="main">
   <section class="col" id="bench" data-drop="bench">
     <div class="colhead">
-      <div class="row"><span class="ttl">Players</span><span id="benchCount" class="small"></span></div>
+      <div class="row hdrrow"><span class="ttl">Players</span><span id="benchCount" class="small"></span><span class="spacer"></span>
+        <span class="infowrap"><button type="button" id="infoBtn" class="hicon round" aria-label="Guild list info" aria-expanded="false" aria-controls="infoPop" hidden>i</button>
+          <div class="infopop" id="infoPop" role="tooltip"><div class="infobox"><div id="guildInfo" class="small"></div><div id="flagInfo" class="small editonly"></div></div></div></span>
+        <button type="button" id="anToggle" class="hicon editonly" aria-expanded="false" aria-label="Add by name" title="Add by name: for someone who isn't in the guild sync yet. Placed the same way as a character from the list.">+</button></div>
       <div class="filters viewtabs">
         <button class="chipbtn" data-view="chars" title="Every in-game character with its guild rank">Guild characters</button>
         <button class="chipbtn" data-view="discord" title="Discord members with all their characters (alts included). Characters not matched to a Discord name are only in Guild characters.">Discord names</button>
@@ -281,8 +321,13 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
         <span class="spacer"></span>
         <label class="small"><input type="checkbox" id="hidePlaced" checked> Hide placed</label>
       </div>
-      <div id="guildInfo" class="small"></div>
-      <div id="flagInfo" class="small editonly"></div>
+    </div>
+    <div class="addname editonly" id="addName">
+      <div class="anrow"><input type="text" id="anName" maxlength="40" placeholder="Character name" autocomplete="off"><button type="button" id="anClose" class="icon" title="Close">✕</button></div>
+      <div class="anrow"><select id="anCls"><option value="">Class…</option></select><select id="anSpec"></select></div>
+      <div class="anrow"><select id="anGrp" title="Group"></select>
+        <label><input type="checkbox" id="anBench"> Bench</label>
+        <button type="button" id="anAdd" class="primary">Add</button></div>
     </div>
     <div class="colbody" id="benchList"></div>
   </section>
@@ -327,7 +372,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 import { firebaseConfig } from "./firebase-config.js";
 import { applyOp, describeOp, OpError, CLASSES, SCHEMA, slotName, isCurrentState } from "./ops.js?v=3";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { initializeFirestore, doc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, doc, collection, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { officerAccess } from "./officer.js?v=2";
 import { auditEntry, auditRef } from "./audit.js";
 let access = null; // officer sign-in (startAuth)
@@ -503,6 +548,7 @@ function setOfficer(on) {
   b.classList.toggle("edit", on);
   b.textContent = on ? "✎ Editing · Lock" : "🔒 View only · Officer unlock";
   b.title = on ? "Lock editing on this browser" : "Officers: unlock editing with the officer key";
+  watchPending(on);
   if (S) requestRender();
 }
 function startAuth() {
@@ -564,6 +610,38 @@ function indexGuild(d) {
   return {at: d.exportedAt || null, chars, byName, persons, error: null};
 }
 const gchar = name => G && name ? G.byName.get(name) || null : null;
+// placed by hand, never seen in the guild sync (a name match makes this false by itself)
+const unsynced = s => !!(s.char && G && G.chars.length && !G.byName.has(s.char));
+const NOSYNC_TIP = "Not in the latest guild export: added by hand, left the guild, or renamed";
+
+// Officers' pending Discord links (matching.html -> linkEdits, applied to the guild list at the next sync).
+// Only read while edit is unlocked: {lower case char: Discord name | null}
+let pending = new Map(), stopPending = null;
+function watchPending(on) {
+  if (stopPending) { stopPending(); stopPending = null; }
+  const had = pending.size;
+  pending = new Map();
+  if (on && db && !LOCAL) stopPending = onSnapshot(collection(db, "linkEdits"), snap => {
+    pending = new Map();
+    snap.forEach(d => pending.set(plain(d.id), d.data().discordName ?? null));
+    requestRender();
+  }, () => { pending = new Map(); requestRender(); }); // not allowed / not set up: show nothing
+  else if (had && S) requestRender();
+}
+// the pending Discord name of a guild character when it differs from the synced one: {name|null}, or null
+// ids are the lower case character name, possibly "name-realm"; compare on the plain name
+const plain = n => String(n).split("-")[0].toLowerCase();
+function pendingOf(c) {
+  const k = plain(c.name);
+  if (!pending.has(k)) return null;
+  const name = pending.get(k);
+  return fold(name) === fold(c.discord) ? null : {name};
+}
+const pendingText = p => p.name || "unlinked";
+const pendingBadge = c => {
+  const p = pendingOf(c);
+  return p ? el("span", {class:"badge pend", title:"Linked by an officer — applies at the next sync: " + pendingText(p)}, "pending") : null;
+};
 
 // ---------- lookups ----------
 // where each guild character is placed: name -> {g, s}
@@ -578,7 +656,8 @@ const levelBadge = c => c && c.level && c.level < 60 ? el("span", {class:"lvl", 
 const RANK_CLASS = {"Guild Master":"r-lead", "Officer":"r-lead", "Junior Officer":"r-lead", "Raider":"r-raider", "Trial":"r-trial", "Alt":"r-alt"};
 const rankBadge = c => c && c.rank ? el("span", {class:"rank " + (RANK_CLASS[c.rank] || ""), title:"Guild rank: " + c.rank}, c.rank) : null;
 const charTip = (c, extra) => [c.name, (c.level < 60 ? `Level ${c.level} ` : "") + c.cls, c.rank && "Rank: " + c.rank,
-  c.mainChar && "Alt of " + c.mainChar.name, c.person && "Discord: " + c.person, extra].filter(Boolean).join("\n");
+  c.mainChar && "Alt of " + c.mainChar.name, c.person && "Discord: " + c.person,
+  pendingOf(c) && "Discord (pending): " + pendingText(pendingOf(c)) + " — applies at the next sync", extra].filter(Boolean).join("\n");
 
 // ---------- render ----------
 function requestRender() {
@@ -628,6 +707,9 @@ function renderBench() {
     : G.at ? "Guild list from the sync on " + new Date(G.at).toLocaleDateString(undefined, {day:"numeric", month:"short", year:"numeric"}) : "";
   const flagged = S.groups.reduce((n, g) => n + g.slots.filter(s => s.old).length, 0);
   $("#flagInfo").textContent = flagged ? `⚠ ${flagged} group member${flagged > 1 ? "s" : ""} from the old list still need linking: click 🔗 on them, or drop a character on them.` : "";
+  const ib = $("#infoBtn"); // the info lives in a popover; the icon is orange while there is something to link
+  ib.hidden = !$("#guildInfo").textContent && !flagged; ib.classList.toggle("warn", !!flagged);
+  if (ib.hidden) setInfoOpen(false);
   const pl = placement(), q = fold(filt.q.trim());
   const passes = c => (!filt.cls || c.cls === filt.cls) && (!filt.only60 || c.level >= 60);
   let shown = 0, count = "";
@@ -641,6 +723,21 @@ function renderBench() {
       shown += rows.length;
       list.append(el("div", {class:"clshead", style:`color:var(--${cls})`}, classIcon(cls), cls === "Unknown" ? "? Class unknown" : cls, el("span", {class:"small"}, String(rows.length))));
       for (const c of rows) list.append(charRow(c, pl.get(c.name), q));
+    }
+    if (q && G.chars.length) {
+      const ns = S.groups.flatMap(g => g.slots.filter(s => unsynced(s) && (!filt.cls || s.cls === filt.cls) && fold(s.char).includes(q)).map(s => ({g, s})));
+      if (ns.length) {
+        shown += ns.length;
+        list.append(el("div", {class:"clshead"}, "Not in guild export", el("span", {class:"small"}, String(ns.length))));
+        for (const {g, s} of ns) {
+          const at = g.name + (s.bench ? " (bench)" : "");
+          list.append(el("div", {class:"ch placed", title:`${s.char}\n${s.cls}\nPlays: ${specLabel(s.spec)}\n${NOSYNC_TIP}\nIn ${at}`},
+            el("span", {class:"role " + roleOf(s.cls, s.spec)}), classIcon(s.cls),
+            el("span", {class:"name", style:`color:var(--${s.cls})`}, s.char),
+            el("span", {class:"badge warn", title:NOSYNC_TIP}, "not in guild"), el("span", {class:"spacer"}),
+            el("span", {class:"badge where", title:"In " + at, style:"max-width:140px"}, at)));
+        }
+      }
     }
     count = `${G.chars.length} characters · ${shown} shown`;
   } else {
@@ -661,7 +758,8 @@ function renderBench() {
     : pview === "discord" && !G.persons.size ? "No characters are matched to Discord names yet." : "Nobody matches these filters."));
   target.replaceChildren(...list.childNodes);
   target.scrollTop = top;
-  $("#benchCount").textContent = count;
+  fillAnGroups();
+  $("#benchCount").textContent = count ? `${shown} of ${count.split(" ")[0]}` : ""; $("#benchCount").title = count; // short text, full wording on hover
 }
 
 function charRow(c, where, q, inPerson) {
@@ -674,6 +772,7 @@ function charRow(c, where, q, inPerson) {
     el("span", {class:"name", style:`color:var(--${c.cls})`}, c.name),
     levelBadge(c),
     inPerson ? (c.rank === "Alt" ? el("span", {class:"badge alt", title: c.mainChar ? "Alt of " + c.mainChar.name : "Alt"}, "alt") : null) : rankBadge(c),
+    pendingBadge(c),
     el("span", {class:"spacer"}),
     where ? el("span", {class:"badge where", title:"In " + at, style: q ? "max-width:140px" : ""}, q ? at : where.g.name) : null,
     el("span", {class:"acts editonly"}, !where ? addPicker(c) : null));
@@ -873,7 +972,7 @@ function renderGroup(g) {
 function renderSlot(g, x, dup) {
   const {s, gc} = x, cls = x.cls;
   const isLeader = g.leader === x.name;
-  const flagged = !!s.old, gone = !!(s.char && G && G.chars.length && !gc);
+  const flagged = !!s.old, gone = unsynced(s);
   // the spec this member plays in this raid; an old-list entry may also change class (the old list could be wrong)
   const classes = flagged ? Object.keys(CLASSES) : [cls];
   const spec = el("select", {title: flagged ? "Change class / spec" : "Change spec for this raid", onchange: e => {
@@ -882,7 +981,7 @@ function renderSlot(g, x, dup) {
         CLASSES[c].map(sp => el("option", {value:c + "|" + sp, selected: c === cls && sp === s.spec},
           c === "Unknown" ? "?" : c === cls ? sp : `${sp} ${c}`)))));
   const note = flagged ? "From the old player list — not linked to a guild character yet"
-    : gone ? "Not in the latest guild export (left the guild or renamed?)" : null;
+    : gone ? NOSYNC_TIP : null;
   const tip = (gc ? charTip(gc) : `${x.name}\n${cls === "Unknown" ? "Class unknown" : cls}`) + `\nPlays: ${specLabel(s.spec)}` + (note ? "\n" + note : "")
     + (dup ? "\nSame Discord member as " + dup.join(", ") : "");
   const row = el("div", {class:"slot" + (isLeader ? " isleader" : "") + (s.bench ? " benched" : "") + (flagged || gone ? " flag" : ""),
@@ -956,8 +1055,6 @@ function setBenchShown(on) {
 }
 $("#benchToggle").onclick = () => setBenchShown(document.body.classList.contains("nobench"));
 setBenchShown(!localStorage.getItem("benchHidden"));
-// link to the Discord name-matching page, only in browsers that have opened its private link
-try { if (localStorage.getItem("matchingKey")) $("#matchingLink").style.display = ""; } catch (e) {}
 
 function copyGroup(g) {
   const all = members(g);
@@ -1027,8 +1124,61 @@ $("#addGroupBtn").onclick = async () => {
   if (name != null) op({op:"addGroup", name});
 };
 
+// ---------- add by name (officers): a character that isn't in the guild sync yet ----------
+const an = {name:$("#anName"), cls:$("#anCls"), spec:$("#anSpec"), grp:$("#anGrp"), bench:$("#anBench")};
+let anAuto = ""; // the name last copied from the search box; typing in the name box stops the copying
+for (const c of Object.keys(CLASSES)) if (c !== "Unknown") an.cls.append(el("option", {value:c}, c));
+function fillAnSpec() {
+  an.spec.replaceChildren(el("option", {value:""}, "Spec (default)"), ...(CLASSES[an.cls.value] || []).map(sp => el("option", {value:sp}, sp)));
+}
+an.cls.onchange = fillAnSpec; fillAnSpec();
+function fillAnGroups() {
+  const cur = an.grp.value;
+  an.grp.replaceChildren(el("option", {value:""}, "Group…"), ...S.groups.filter(g => !isHidden(g)).map(g => el("option", {value:g.id, selected: g.id === cur}, g.name)));
+}
+function toggleAddName(open) {
+  const box = $("#addName"); open = open ?? !box.classList.contains("open");
+  box.classList.toggle("open", open); $("#anToggle").setAttribute("aria-expanded", open);
+  $("#anToggle").classList.toggle("on", open);
+  if (open) { if (S) fillAnGroups(); an.name.focus(); }
+}
+function setInfoOpen(open) {
+  $("#infoPop").classList.toggle("open", open); $("#infoBtn").setAttribute("aria-expanded", open);
+}
+$("#infoBtn").onclick = () => setInfoOpen(!$("#infoPop").classList.contains("open"));
+document.addEventListener("pointerdown", e => { if (!e.target.closest(".infowrap")) setInfoOpen(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { setInfoOpen(false); $("#infoBtn").blur(); } });
+$("#anToggle").onclick = () => toggleAddName();
+$("#anClose").onclick = () => toggleAddName(false);
+$("#anAdd").onclick = async () => {
+  let char = an.name.value.trim();
+  const cls = an.cls.value;
+  if (!G) { toast("The guild list isn't loaded yet"); return; }
+  if (!/^\p{L}{2,12}$/u.test(char)) { toast("Use the in-game name: letters only, no realm"); an.name.focus(); return; }
+  char = char[0].toUpperCase() + char.slice(1).toLowerCase();
+  if (!cls) { toast("Pick a class"); an.cls.focus(); return; }
+  if (!an.grp.value) { toast("Pick a group (hidden groups aren't listed)"); return; }
+  const known = G.chars.find(c => fold(c.name) === fold(char));
+  if (known) {
+    toast(`${known.name} is in the guild list: add it from there`);
+    $("#search").value = filt.q = known.name;
+    $("#clsFilter").value = filt.cls = "";
+    $("#only60").checked = filt.only60 = false; setPref("only60", "");
+    pview = "chars"; setPref("playersView", pview);
+    renderBench();
+    return;
+  }
+  if (S.groups.some(g => g.slots.some(s => s.char && fold(s.char) === fold(char)))) { toast(`${char} is already placed`); return; }
+  if (await op({op:"assign", gid:an.grp.value, char, cls, spec: an.spec.value || undefined, bench: an.bench.checked})) an.name.value = anAuto = "";
+};
+an.name.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#anAdd").click(); } });
+
 // ---------- filters ----------
-$("#search").oninput = e => { filt.q = e.target.value; renderBench(); };
+$("#search").oninput = e => {
+  filt.q = e.target.value;
+  if (an.name.value === anAuto) an.name.value = anAuto = filt.q.trim().slice(0, 40);
+  renderBench();
+};
 $("#clsFilter").onchange = e => { filt.cls = e.target.value; renderBench(); };
 $("#hidePlaced").onchange = e => { filt.hidePlaced = e.target.checked; renderBench(); };
 $("#only60").checked = filt.only60;
@@ -1061,14 +1211,14 @@ function setView(v) {
 const mMoved = [];
 function mobileActions(on) {
   if (on && !mMoved.length) {
-    ["#modeBtn", "#scheduleLink", "#botLink", "#matchingLink", "#addGroupBtn"].forEach(q => {
+    [["#modeBtn", "#mact"], [".pgnav", "#mpages"], ["#addGroupBtn", "#mact"]].forEach(([q, to]) => {
       const n = $(q);
       if (!n) return;
       mMoved.push({n, p:n.parentNode, next:n.nextSibling});
-      $("#mact").appendChild(n);
+      $(to).appendChild(n); if (q === ".pgnav") { n.classList.remove("open"); n.classList.add("inpanel"); }
     });
   } else if (!on) {
-    while (mMoved.length) { const m = mMoved.pop(); m.p.insertBefore(m.n, m.next); }
+    while (mMoved.length) { const m = mMoved.pop(); m.n.classList.remove("inpanel", "open"); m.p.insertBefore(m.n, m.next); }
   }
 }
 function setPanel(open) {
