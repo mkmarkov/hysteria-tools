@@ -1,6 +1,6 @@
 # Rules tests (helper uploads)
 
-`rules-test/run.js` runs every case below against the local Firestore emulator (312 cases, all passing at the time of
+`rules-test/run.js` runs every case below against the local Firestore emulator (521 cases, all passing at the time of
 writing). It uses only the demo project `demo-hysteria` and made-up keys and names; it never touches the live project.
 
 ```
@@ -153,6 +153,51 @@ rules run (REST documentId); a plain upsert over it reaches the rules and gets 4
 | officer | create | bounds: a 60 characters, a with `/` and `-`, a empty, t 1700000000, t a day ahead, i 100, item 9999999, n 0, n 1000000, uploadedAt 23 hours old, uploadedAt 59 minutes ahead, group 24, sid 80, k 24, accented name with a space | allow |
 
 The rules have no kind list: k is any 1 to 24 of a-z and _, so a new kind needs no rules change.
+
+## consumes
+
+Valid: id `<armory id>_<YYYYMMDD>` (the character's Armory id, then the night's date, which must equal `date`), fields name,
+date (YYYY-MM-DD), zone (0 to 40 characters), pulls (int 0 to 10000), buffs, weapon, used (maps of at most 40 labels of 1 to
+40 characters, counts int 1 to 300), firstAt, lastAt (lastAt not before firstAt), uploadedAt (within a day back or an hour
+ahead), uploaderUid = own uid, rev (int 1 to 1000000). A plain-ASCII name must give exactly the id; an accented name has a
+hex id that cannot be checked (as in the Armory). Reading is public. An update needs a higher rev than the stored one; there is no delete.
+
+The 1000-expression budget decides the shape: no check per entry. The labels of a map are joined and matched once (and
+split on `|` must give as many parts as there are labels, so no label holds a `|`). The counts of the three maps are
+concatenated and checked once with `hasOnly` against a list of the numbers 1 to 300; each number in that list costs one
+expression, so the cap on a count is 300 (not 10000): the largest document needs about 900 expressions; a list of 500 still
+fits, 600 does not. `hasOnly` is type-exact: a double 2.0, a string, a bool, null or a map is refused. `sum()`, `min()` and
+`max()` do not exist on lists here, and an unrolled check of 40 entries per map was over the budget.
+
+| Who | Operation | Document | Expected |
+|---|---|---|---|
+| anon | get, list | an existing document | allow |
+| officer, officer 2 | create | the valid document; empty maps with 0 pulls and an empty zone | allow |
+| officer | upsert | a new id | allow |
+| officer | create | same id again (REST documentId) | refused (409) |
+| officer, officer 2 | update | stored rev 1, new rev 2 / 500; stored 999999, new 1000000 | allow |
+| officer | update, upsert | same rev, or a lower rev | deny |
+| officer | update | another name or another date than the stored one (id no longer fits) | deny |
+| other, revoked, anon | create, update | valid documents | deny |
+| officer, anon | delete | an existing document | deny |
+| officer | create | name with a space (id `mary_ann_<night>`); accented name with its hex id | allow |
+| officer | create | a space name with id `maryann_...`; name not matching the id; id with another night than `date` | deny |
+| officer | create | ids with upper case, a short or long date part, no date, one character before the `_`, a `-`, a letter in the date, a 73-character name part | deny |
+| officer | create | id with a slash | refused |
+| officer | create | one required field missing (12 cases); an unknown extra field | deny |
+| officer | create | date 2026-13-01, 2026-1-01, a number, with a time | deny |
+| officer | create | zone of 41 characters, with `|`, with a newline, a number, null | deny |
+| officer | create | pulls -1, 10001, a double, a string, null | deny |
+| officer | create | firstAt after lastAt, 1000, lastAt a double or a string | deny |
+| officer | create | uploadedAt 25 hours old, 61 minutes ahead, a string; uploaderUid of another user | deny |
+| officer | create | rev 0, -1, 1000001, a double, a string; name with `/`, 1 or 49 characters | deny |
+| officer | create | bounds: zone 40 characters or with a dash and quote, pulls 10000, uploadedAt 23 hours old or 59 minutes ahead, firstAt = lastAt, rev 1000000, night 2020-01-31 | allow |
+| officer | create | in each map (buffs, weapon, used): not a map (list, string, null, number); 41 labels; a label of 41 characters; a label with `|` (alone, or among 39 good ones), a newline, U+200B, U+0085 | deny |
+| officer | create | in each map: a count of 0, -1, 301, 10000, a string, a double (1.5 and 2.0), a bool, null, a map; one bad count first or last among 40 good ones | deny |
+| officer | create | in each map: an empty label | refused (400) |
+| officer | create | in each map: empty; one label; 40 labels of 10 characters; a label of 40 characters; a count of 300; labels with an apostrophe, a dot, brackets and accents | allow |
+| officer | create, update | the maximal document: 48-character name and id, 40-character zone, pulls 10000, 40 labels of 40 characters with counts of 300 in each of the three maps, times at 4000000000, rev 1000000 | allow |
+| officer | create | the maximal document with 41 labels in the last map; a label of 41 characters in the first map; one count of 301 in the last map | deny |
 
 ## Closed
 

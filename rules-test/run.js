@@ -406,6 +406,124 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   for (const k of ['t', 'sid', 'k', 'by', 'uploaderUid', 'uploadedAt']) T('lootLog missing ' + k, 'off1', 'create', 'lootLog', LL, without(ll(), k), D);
 }
 
+// consumes
+{
+  const DAY = new Date(now * 1000).toISOString().slice(0, 10);
+  const D8 = DAY.replace(/-/g, '');
+  const CID = 'aldor_' + D8;
+  const cons = (over) => ({ name: 'Aldor', date: DAY, zone: 'Molten Core', pulls: 12,
+    buffs: { 'Elixir of the Mongoose': 12, 'Well Fed': 10 }, weapon: { 'Dense Sharpening Stone': 8 },
+    used: { 'Healing Potion': 3, 'Iron Grenade': 2 }, firstAt: now - 7200, lastAt: now - 60, uploadedAt: now,
+    uploaderUid: UIDS.off1, rev: 1, ...over });
+  // n distinct labels of exactly len characters (letters, digits, a space and an apostrophe), every count = val
+  const labels = (n, len, val) => {
+    const m = {};
+    for (let i = 0; i < n; i++) m['L' + String(i).padStart(2, '0') + " x'".padEnd(len - 3, 'y')] = val;
+    return m;
+  };
+  const c = cons();
+  const pre = [['consumes', CID, c]];
+  T('consumes read by anyone', 'anon', 'get', 'consumes', CID, null, A, pre);
+  T('consumes list by anyone', 'anon', 'list', 'consumes', '', null, A, pre);
+  T('consumes create by officer', 'off1', 'create', 'consumes', CID, c, A);
+  T('consumes create by officer 2', 'off2', 'create', 'consumes', CID, cons({ uploaderUid: UIDS.off2 }), A);
+  T('consumes create with empty maps and zero pulls', 'off1', 'create', 'consumes', CID,
+    cons({ pulls: 0, buffs: {}, weapon: {}, used: {}, zone: '' }), A);
+  T('consumes create by upsert (PATCH without a precondition)', 'off1', 'upsert', 'consumes', CID, c, A);
+  T('consumes created twice (second create, REST documentId)', 'off1', 'create', 'consumes', CID, c, R, pre);
+  T('consumes update rev 2 (stored 1)', 'off2', 'update', 'consumes', CID, cons({ rev: 2, pulls: 20, uploaderUid: UIDS.off2 }), A, pre);
+  T('consumes upsert rev 2 over rev 1', 'off1', 'upsert', 'consumes', CID, cons({ rev: 2 }), A, pre);
+  T('consumes update rev 1 -> 500', 'off1', 'update', 'consumes', CID, cons({ rev: 500 }), A, pre);
+  T('consumes update with the same rev', 'off1', 'update', 'consumes', CID, cons({ rev: 1, pulls: 20 }), D, pre);
+  T('consumes upsert with the same rev', 'off1', 'upsert', 'consumes', CID, cons({ rev: 1, pulls: 20 }), D, pre);
+  T('consumes update with a lower rev', 'off1', 'update', 'consumes', CID, cons({ rev: 3 }), D, [['consumes', CID, cons({ rev: 5 })]]);
+  T('consumes update 999999 -> 1000000', 'off1', 'update', 'consumes', CID, cons({ rev: 1000000 }), A, [['consumes', CID, cons({ rev: 999999 })]]);
+  T('consumes update by another user', 'other', 'update', 'consumes', CID, cons({ rev: 2 }), D, pre);
+  T('consumes update by a revoked key', 'revoked', 'update', 'consumes', CID, cons({ rev: 2, uploaderUid: UIDS.revoked }), D, pre);
+  T('consumes update by anonymous', 'anon', 'update', 'consumes', CID, cons({ rev: 2 }), D, pre);
+  T('consumes update changing the character', 'off1', 'update', 'consumes', CID, cons({ rev: 2, name: 'Bori' }), D, pre);
+  T('consumes update changing the night', 'off1', 'update', 'consumes', CID, cons({ rev: 2, date: '2026-01-02' }), D, pre);
+  T('consumes delete by officer', 'off1', 'delete', 'consumes', CID, null, D, pre);
+  T('consumes delete by anonymous', 'anon', 'delete', 'consumes', CID, null, D, pre);
+  T('consumes create by other user', 'other', 'create', 'consumes', CID, cons({ uploaderUid: UIDS.other }), D);
+  T('consumes create by revoked key', 'revoked', 'create', 'consumes', CID, cons({ uploaderUid: UIDS.revoked }), D);
+  T('consumes create by anonymous', 'anon', 'create', 'consumes', CID, c, D);
+  // ids
+  T('consumes name with a space', 'off1', 'create', 'consumes', 'mary_ann_' + D8, cons({ name: 'Mary Ann' }), A);
+  T('consumes accented name (hex id)', 'off1', 'create', 'consumes', 'c389lodie_marie_' + D8, cons({ name: 'Élodie Marie' }), A);
+  T('consumes name with a space, wrong id', 'off1', 'create', 'consumes', 'maryann_' + D8, cons({ name: 'Mary Ann' }), D);
+  T('consumes name does not match the id', 'off1', 'create', 'consumes', 'bori_' + D8, c, D);
+  T('consumes id with another night than the date', 'off1', 'create', 'consumes', 'aldor_20200101', c, D);
+  for (const id of ['Aldor_' + D8, 'aldor_' + D8.slice(1), 'aldor_' + D8 + '1', 'aldor' + D8, 'aldor', 'a_' + D8, '_' + D8,
+    'aldor-x_' + D8, 'aldor_2026010a', 'x'.repeat(73) + '_' + D8]) {
+    T('consumes bad id ' + id, 'off1', 'create', 'consumes', id, c, D);
+  }
+  T('consumes id with a slash', 'off1', 'create', 'consumes', 'aldor/x_' + D8, c, R);
+  // fields
+  for (const k of Object.keys(c)) T('consumes missing ' + k, 'off1', 'create', 'consumes', CID, without(c, k), D);
+  T('consumes with an extra field', 'off1', 'create', 'consumes', CID, cons({ extra: 1 }), D);
+  T('consumes with a notes field', 'off1', 'create', 'consumes', CID, cons({ notes: 'x' }), D);
+  for (const [n, o] of [['date 2026-13-01', { date: '2026-13-01' }], ['date 2026-1-01', { date: '2026-1-01' }],
+    ['date as a number', { date: 20261206 }], ['date with a time', { date: DAY + 'T00:00' }],
+    ['zone 41 characters', { zone: 'z'.repeat(41) }], ['zone with a |', { zone: 'a|b' }], ['zone with a newline', { zone: 'a\nb' }],
+    ['zone a number', { zone: 5 }], ['zone null', { zone: null }],
+    ['pulls -1', { pulls: -1 }], ['pulls 10001', { pulls: 10001 }], ['pulls a double', { pulls: new Dbl(3.5) }],
+    ['pulls a string', { pulls: '3' }], ['pulls null', { pulls: null }],
+    ['firstAt after lastAt', { firstAt: now, lastAt: now - 100 }], ['firstAt 1000', { firstAt: 1000 }],
+    ['lastAt a double', { lastAt: new Dbl(1.5e9) }], ['lastAt a string', { lastAt: 'x' }],
+    ['uploadedAt 25 hours old', { uploadedAt: now - 90000 }], ['uploadedAt 61 minutes ahead', { uploadedAt: now + 3660 }],
+    ['uploadedAt a string', { uploadedAt: 'now' }], ['uploaderUid of another user', { uploaderUid: UIDS.off2 }],
+    ['rev 0', { rev: 0 }], ['rev -1', { rev: -1 }], ['rev 1000001', { rev: 1000001 }], ['rev a double', { rev: new Dbl(1.5) }],
+    ['rev a string', { rev: '1' }], ['name with a slash', { name: 'Bad/Name' }], ['name one character', { name: 'A' }],
+    ['name 49 characters', { name: 'a'.repeat(49) }]]) {
+    T('consumes: ' + n, 'off1', 'create', 'consumes', CID, cons(o), D);
+  }
+  for (const [n, o] of [['zone 40 characters', { zone: 'z'.repeat(40) }], ['zone with a dash and a quote', { zone: "Ahn'Qiraj - Temple" }],
+    ['pulls 10000', { pulls: 10000 }], ['uploadedAt 23 hours old', { uploadedAt: now - 82800 }],
+    ['uploadedAt 59 minutes ahead', { uploadedAt: now + 3540 }], ['firstAt equal to lastAt', { firstAt: now - 5, lastAt: now - 5 }],
+    ['rev 1000000', { rev: 1000000 }]]) {
+    T('consumes ok: ' + n, 'off1', 'create', 'consumes', CID, cons(o), A);
+  }
+  T('consumes ok: night 2020-01-31', 'off1', 'create', 'consumes', 'aldor_20200131', cons({ date: '2020-01-31' }), A);
+  // the three maps: buffs, weapon, used
+  for (const f of ['buffs', 'weapon', 'used']) {
+    for (const [n, v] of [['a list', ['x']], ['a string', 'x'], ['null', null], ['a number', 5],
+      ['41 labels', labels(41, 10, 1)], ['a label of 41 characters', { ['a'.repeat(41)]: 1 }],
+      ['an empty label', { '': 1 }], ['a label with a |', { 'a|b': 1 }], ['a label with a | in a full set', { ...labels(39, 10, 1), 'a|b': 1 }],
+      ['a label with a newline', { 'a\nb': 1 }], ['a label with U+200B', { 'a​b': 1 }], ['a label with U+0085', { 'a\u0085b': 1 }],
+      ['a count of 0', { A: 0 }], ['a count of -1', { A: -1 }], ['a count of 301', { A: 301 }], ['a count of 2.0 as a double', { A: new Dbl(2) }], ['a count of 10000', { A: 10000 }],
+      ['a count a string', { A: '1' }], ['a count a double', { A: new Dbl(1.5) }],
+      ['a count a bool', { A: true }], ['a count null', { A: null }], ['a count a map', { A: { x: 1 } }],
+      ['a bad count last among 40 good ones', { ...labels(39, 10, 5), Z: 'x' }],
+      ['a bad count first among 40 good ones', { A: 0, ...labels(39, 10, 5) }]]) {
+      // an empty label is refused by the REST layer itself (400) before the rules run
+      T('consumes ' + f + ' ' + n, 'off1', 'create', 'consumes', CID, cons({ [f]: v }), n === 'an empty label' ? R : D);
+    }
+    for (const [n, v] of [['empty', {}], ['one label', { A: 1 }], ['40 labels of 10 characters', labels(40, 10, 7)],
+      ['a label of 40 characters', { ['a'.repeat(40)]: 1 }], ['a count of 300', { A: 300 }],
+      ["labels with an apostrophe, a dot, brackets and accents", { "Minor Troll's Blood Elixir": 1, 'R.O.I.D.S.': 2, 'Elixir (Greater)': 3,
+        'Élixir de Lumière': 4 }]]) {
+      T('consumes ok: ' + f + ' ' + n, 'off1', 'create', 'consumes', CID, cons({ [f]: v }), A);
+    }
+  }
+  // the largest document: 40 labels of 40 characters with counts of 300 in each of the three maps, every text at its limit
+  {
+    const big = (over) => cons({ name: 'a'.repeat(48), zone: 'z'.repeat(40), pulls: 10000, buffs: labels(40, 40, 300),
+      weapon: labels(40, 40, 300), used: labels(40, 40, 300), firstAt: 4000000000 - 5, lastAt: 4000000000, uploadedAt: now,
+      rev: 1000000, ...over });
+    const BID = 'a'.repeat(48) + '_' + D8;
+    T('consumes maximal document (40 labels of 40 characters in each map, counts 300, every text at its limit)', 'off1',
+      'create', 'consumes', BID, big(), A);
+    T('consumes maximal document, update', 'off1', 'update', 'consumes', BID, big(), A, [['consumes', BID, big({ rev: 999999 })]]);
+    T('consumes maximal document with 41 labels in the last map', 'off1', 'create', 'consumes', BID,
+      big({ used: labels(41, 40, 300) }), D);
+    T('consumes maximal document with one label of 41 characters in the first map', 'off1', 'create', 'consumes', BID,
+      big({ buffs: { ...labels(39, 40, 300), ['b'.repeat(41)]: 1 } }), D);
+    T('consumes maximal document with one bad count in the last map', 'off1', 'create', 'consumes', BID,
+      big({ used: { ...labels(39, 40, 300), Z: 301 } }), D);
+  }
+}
+
 // closed
 T('attendance is closed (officer create)', 'off1', 'create', 'attendance', 'a1', { at: now, kind: 'boss', members: [] }, D);
 T('attendance is closed (officer read)', 'off1', 'get', 'attendance', 'a1', null, D);
