@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hysteria · Loot log</title>
+<link rel="stylesheet" href="nav.css?v=3">
+<script src="nav.js?v=4" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2b303b; --text:#e6e6e6; --muted:#8b93a3;
+  --gold:#e8c46a; --danger:#e5605b; --ok:#5fbf77; --warn:#ffb35c; --accent:#6aa6ff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button:hover{border-color:#4a5262}
+button:disabled{opacity:.5;cursor:default}
+select,input{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;max-width:100%}
+a{color:#8fb8ff}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
+h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
+.spacer{flex:1}
+.small{font-size:12px;color:var(--muted)}
+main{max-width:980px;margin:0 auto;padding:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:12px;overflow:hidden}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px}
+.filters input[type=search]{flex:1;min-width:180px}
+.grp{font-family:Cinzel,serif;font-size:17px;font-weight:700;color:var(--gold);margin:18px 2px 8px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.grp .small{font-family:system-ui,sans-serif;font-weight:400}
+details.s{border-top:1px solid var(--line)}
+details.s:first-child{border-top:none}
+details.s>summary{cursor:pointer;padding:9px 14px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;list-style:none}
+details.s>summary::-webkit-details-marker{display:none}
+details.s>summary::before{content:"▸";color:var(--muted);width:10px}
+details.s[open]>summary::before{content:"▾"}
+details.s>summary:hover{background:var(--panel2)}
+.s-title{font-weight:600}
+.e{display:grid;grid-template-columns:96px 92px minmax(0,1fr);gap:4px 10px;align-items:baseline;padding:6px 14px;border-top:1px solid #20242d}
+.e .t{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.e .txt{overflow-wrap:anywhere}
+.e .meta{grid-column:3;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.k{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.k-award,.k-awardheld,.k-autoaward,.k-rewin,.k-given{color:var(--gold);border-color:#5b4b23}
+.k-refuse{color:var(--danger);border-color:#6b2f2f}
+.k-start,.k-end,.k-group,.k-council,.k-outside,.k-takeover{color:#8fb8ff;border-color:#3d5687}
+.k-answer,.k-setans,.k-vote,.k-unvote{color:var(--ok);border-color:#2f6b40}
+.k-histvoid,.k-rules,.k-unaward,.k-ungiven,.k-returned,.k-forget{color:#ff9bb0;border-color:#6b2f40}
+.msg{max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
+.foot{display:flex;gap:10px;align-items:center;justify-content:center;padding:12px}
+.banner{padding:10px 14px;border-radius:8px;margin-bottom:12px;border:1px solid;background:#2b1e1e;border-color:#6b2f2f;color:#ffd0cc}
+@media (max-width:700px){main{padding:12px}.e{grid-template-columns:96px minmax(0,1fr)}.e .k{justify-self:start;max-width:100%}
+  .e .txt,.e .meta{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Hysteria · Loot log</h1>
+  <span class="small" id="count"></span>
+  <span class="spacer"></span>
+</header>
+<main id="app"><div class="msg">Loading…</div></main>
+
+<script type="module">
+// Officer-only loot council log (Firestore lootLog, written by an officer's helper), organised per raid group and loot
+// session. Same unlock and paging as audit.html; render() works on plain arrays (see window.lootLogPreview).
+import { firebaseConfig } from "./firebase-config.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, query, orderBy, limit, onSnapshot, getDoc, getDocs, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { officerAccess } from "./officer.js?v=2";
+
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "value") n.value = v;
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+};
+const message = (text, link) => $("#app").replaceChildren(el("div", {class: "msg"}, text,
+  link ? el("div", {style: "margin-top:12px"}, el("a", {href: "./"}, link)) : null));
+
+const PAGE = 300;
+const NONE = "No raid group";
+const ITEM_URL = id => `https://www.wowhead.com/classic/item=${id}`;
+let db = null, stop = null, shown = PAGE, full = false, loaded = false, err = "";
+let LOG = [], LOOT_GROUP = {}, GROUPS = {}; // LOG = loaded lootLog entries newest first, LOOT_GROUP = sid -> group from the public loot docs
+const F = {group: "", kind: "", q: ""};
+const OPEN = new Map(); // session key -> open/closed once the officer toggled it
+
+const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const dayText = d => d.toLocaleDateString(undefined, {weekday: "short", year: "numeric", month: "short", day: "numeric"});
+const hm = d => d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"});
+const hhmm = d => d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+
+// same as audit.html (keep the two in step)
+const lootWho = d => d.by || "Someone";
+const lootItem = d => d.item ? "item " + d.item : d.i ? "item #" + d.i : "an item";
+// readable words for the codes of a refused message (an unknown code is shown as is)
+const LOOT_WHY = {notowner: "is not the session owner", notml: "is not the master looter", notcouncil: "is not on the council",
+  notingroup: "is not in the group", notholder: "does not hold the item", spoof: "sender does not match the session owner",
+  realm: "is from another realm", access: "is not allowed by the access list", notrusted: "is not trusted",
+  ignored: "is ignored after broken messages", rate: "sent too many messages", channel: "used the wrong channel",
+  flood: "was one of too many different senders"};
+const LOOT_MSG = {SESSION: "start a session", ITEMS: "open or add items", ADD: "add items", RESP: "answer", VOTE: "vote",
+  EDIT: "edit answers", SETANS: "set an answer", AWARD: "award", GIVEN: "report a hand-over", END: "end the session",
+  STATE: "send the session state", RELAY: "relay answers", "?": "send a loot message"};
+const LOOT_HOW = {ML: "master loot", trade: "trade", manual: "marked by hand"};
+// answers and votes within a minute are merged into one entry; n counts the changes
+const merged = d => d.n > 1 ? ` (changed ${d.n} times)` : "";
+const onOff = v => v === "on" ? "on" : v === "off" ? "off" : v || "?";
+const LOOT_TEXT = {
+  start: d => d.b === "outside"
+    ? `${lootWho(d)}'s session followed from outside the raid${d.group || d.a ? " (" + (d.group || d.a) + ")" : ""}`
+    : `${lootWho(d)} started a loot session${d.group || d.a ? " (" + (d.group || d.a) + ")" : ""}${d.n ? ", council of " + d.n : ""}`,
+  end: d => d.by ? `${d.by} ended the loot session${d.b === "forced" ? ` (forced, ${d.n || 0} never opened)` : ""}`
+    : "The loot session closed (left the group, or the owner went away)",
+  group: d => `${lootWho(d)} changed the raid group from ${d.a || "?"} to ${d.b || "?"}`,
+  council: d => `${lootWho(d)} changed the council outside the raid (left: ${d.a || "none"}; joined: ${d.b || "none"})`,
+  outside: d => `${lootWho(d)} turned officers outside the raid voting ${onOff(d.b)}`,
+  takeover: d => `${lootWho(d)}'s session replaced the one this client had`,
+  ownerlocked: d => `${lootWho(d)} owns a session but is refused by the access list`,
+  track: d => `${lootWho(d)} answered the track loot question: ${onOff(d.b)}`,
+  loot: d => `${lootItem(d)} went into the session${d.to ? ", held by " + d.to : ""}${d.b ? " (" + d.b + ")" : ""}`,
+  add: d => `${lootWho(d)} added ${lootItem(d)} by hand${d.to ? ", held by " + d.to : ""}${d.b ? " (" + d.b + ")" : ""}`,
+  open: d => `${lootWho(d)} opened ${lootItem(d)} for answers`,
+  skip: d => `${lootWho(d)} skipped ${lootItem(d)}`,
+  unskip: d => `${lootWho(d)} opened ${lootItem(d)} again after skipping it`,
+  reannounce: d => `${lootWho(d)} announced ${lootItem(d)} again`,
+  answer: d => d.b ? `${lootWho(d)} answered ${d.b} for ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${merged(d)}`
+    : `${lootWho(d)} withdrew their answer for ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${merged(d)}`,
+  setans: d => d.b ? `${lootWho(d)} set ${d.b} for ${d.to || "?"} on ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${d.via ? ", via " + d.via : ""}`
+    : `${lootWho(d)} cleared ${d.to || "?"}'s answer on ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}`,
+  vote: d => `${lootWho(d)} voted for ${d.to || "?"} on ${lootItem(d)}${d.a ? " (was " + d.a + ")" : ""}${merged(d)}`,
+  unvote: d => `${lootWho(d)} took back their vote${d.to ? " for " + d.to : ""} on ${lootItem(d)}${merged(d)}`,
+  award: d => `${lootWho(d)} awarded ${lootItem(d)} to ${d.to || "?"}${d.a ? " (answer: " + d.a + ")" : ""}${d.b ? " (" + d.b + ")" : ""}`,
+  awardheld: d => `${lootWho(d)} awarded ${lootItem(d)} to ${d.to || "?"} without asking for answers`,
+  autoaward: d => `${lootWho(d)} auto-awarded ${lootItem(d)} to ${d.to || "?"}${d.b ? " (" + d.b + ")" : ""}`,
+  histvoid: d => `${lootWho(d)} removed ${d.to ? d.to + "'s" : "an"} award of ${lootItem(d)} from the loot history${d.b ? " (" + d.b + ")" : ""}`,
+  rules: d => `${lootWho(d)} changed the guild's loot rules${d.b ? ": " + d.b : ""}`,
+  rewin: d => `${lootWho(d)} changed the winner of ${lootItem(d)} from ${d.a || "?"} to ${d.to || "?"}${d.b ? " (" + d.b + ")" : ""}`,
+  unaward: d => `${lootWho(d)} took back the award of ${lootItem(d)}${d.to ? " to " + d.to : ""}`,
+  given: d => `${lootWho(d)} handed ${lootItem(d)} to ${d.to || "?"}${d.b ? " (" + (LOOT_HOW[d.b] || d.b) + ")" : ""}`,
+  ungiven: d => `${lootWho(d)} marked ${lootItem(d)} as not handed over${d.to ? " to " + d.to : ""}`,
+  returned: d => `${lootItem(d)} went back${d.to ? " to " + d.to : ""}, given back by ${lootWho(d)}${d.b ? " (" + (LOOT_HOW[d.b] || d.b) + ")" : ""}`,
+  forget: d => `${lootWho(d)} removed the hand-over row${d.to ? " of " + d.to : ""}`,
+  gotit: d => `${lootWho(d)} said the winner ${d.b === "yes" ? "got" : "did not get"} the item`,
+  refuse: d => d.b === "many" ? `refused: ${lootWho(d)} sent many kinds of messages${d.n > 1 ? " (x" + d.n + ")" : ""}`
+    : d.b === "flood" ? `refused: loot messages from too many different senders${d.n > 1 ? " (x" + d.n + ")" : ""}` : `refused: ${lootWho(d)} tried to ${LOOT_MSG[d.a] || d.a || "?"} but ${LOOT_WHY[d.b] || d.b || "?"}${d.n > 1 ? " (x" + d.n + ")" : ""}`
+};
+// "via" = the actor was named by someone else (the sender it came through); setans words it itself
+const lootText = d => (LOOT_TEXT[d.k] ? LOOT_TEXT[d.k](d)
+  : `${d.k}: ${[d.by, d.to, d.a, d.b].filter(v => v != null && v !== "").join(" ")}`)
+  + (d.via && d.k !== "setans" ? ` (reported by ${d.via})` : "");
+
+// one lootLog document as a plain entry, or null when unusable (values stay text)
+const str = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
+const num = v => Number.isInteger(v) ? v : 0;
+function clean(id, d) {
+  if (!d || !Number.isFinite(d.t)) return null;
+  const e = {id, t: d.t, sid: str(d.sid, 80) || "-", k: str(d.k, 24), by: str(d.by, 48), to: str(d.to, 48), via: str(d.via, 48),
+    a: str(d.a, 60), b: str(d.b, 60), group: str(d.group, 24), i: num(d.i), item: num(d.item)};
+  if (Number.isInteger(d.n)) e.n = d.n;
+  return e;
+}
+
+// the raid group of a session: the public loot docs first, else what the log itself says (the group a session was
+// last changed to, else the group on its start entry), else none
+function sessionGroups(entries) {
+  const by = new Map();
+  for (const e of entries) { if (!by.has(e.sid)) by.set(e.sid, []); by.get(e.sid).push(e); }
+  const out = new Map();
+  for (const [sid, list] of by) {
+    let g = sid === "-" ? "" : LOOT_GROUP[sid] || "";
+    if (!g && sid !== "-") {
+      const asc = list.slice().sort((x, y) => x.t - y.t);
+      const ch = asc.filter(e => e.k === "group" && e.b).pop(), st = asc.find(e => e.k === "start" && (e.group || e.a));
+      g = (ch && ch.b) || (st && (st.group || st.a)) || asc.map(e => e.group).find(Boolean) || "";
+    }
+    out.set(sid, g || NONE);
+  }
+  return out;
+}
+
+function csv(rows, sg) {
+  const cell = v => {
+    let s = String(v ?? "");
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return `"${s.replace(/"/g, '""')}"`;
+  };
+  const lines = [["time", "group", "session", "kind", "wording", "by", "to", "item", "a", "b", "n", "via"].map(cell).join(",")]
+    .concat(rows.map(e => [new Date(e.t * 1000).toISOString(), sg.get(e.sid), e.sid, e.k, lootText(e), e.by, e.to, e.item || "",
+      e.a, e.b, e.n ?? "", e.via].map(cell).join(",")));
+  const a = el("a", {href: URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], {type: "text/csv"})),
+    download: `hysteria-loot-log-${new Date().toISOString().slice(0, 10)}.csv`});
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function entryRow(e) {
+  const meta = [];
+  if (e.by) meta.push(`by ${e.by}`);
+  if (e.to) meta.push(`to ${e.to}`);
+  const item = e.item ? el("a", {href: ITEM_URL(e.item), target: "_blank", rel: "noopener"}, `item ${e.item}`)
+    : e.i ? `item #${e.i}` : null;
+  const kids = [];
+  for (const m of [meta.join(" · "), item]) if (m) { if (kids.length) kids.push(" · "); kids.push(m); }
+  return el("div", {class: "e", title: new Date(e.t * 1000).toLocaleString()},
+    el("span", {class: "t"}, hhmm(new Date(e.t * 1000))),
+    el("span", {class: "k k-" + e.k.replace(/[^a-z_]/g, ""), title: e.k}, e.k),
+    el("span", {class: "txt"}, lootText(e)),
+    kids.length ? el("span", {class: "meta"}, ...kids) : null);
+}
+
+function render() {
+  const sg = sessionGroups(LOG);
+  const q = fold(F.q.trim());
+  const rows = LOG.filter(e => (!F.group || sg.get(e.sid) === F.group) && (!F.kind || e.k === F.kind)
+    && (!q || fold(e.by).includes(q) || fold(e.to).includes(q)));
+  $("#count").textContent = LOG.length ? `${rows.length} of ${LOG.length} loaded${full ? "" : "+"}` : "";
+
+  // group -> session -> entries (kept newest first; shown in time order inside a session)
+  const groups = new Map();
+  for (const e of rows) {
+    const g = sg.get(e.sid);
+    if (!groups.has(g)) groups.set(g, new Map());
+    const m = groups.get(g);
+    if (!m.has(e.sid)) m.set(e.sid, []);
+    m.get(e.sid).push(e);
+  }
+  const newest = m => Math.max(...[...m.values()].map(l => l[0].t));
+  const order = [...groups].sort((x, y) => (x[0] === NONE) - (y[0] === NONE) || newest(y[1]) - newest(x[1]));
+
+  const names = [...new Set(LOG.map(e => sg.get(e.sid)))].sort((x, y) => (x === NONE) - (y === NONE) || x.localeCompare(y));
+  const kinds = [...new Set(LOG.map(e => e.k))].sort();
+  const sel = (key, all, opts) => el("select", {onchange: e => { F[key] = e.target.value; render(); }},
+    el("option", {value: ""}, all), opts.map(v => { const o = el("option", {value: v}, v); o.selected = F[key] === v; return o; }));
+  let search = $("#q");
+  const focus = search && document.activeElement === search ? [search.selectionStart, search.selectionEnd] : null; // before it moves into the new section
+  if (!search) {
+    search = el("input", {type: "search", id: "q", value: F.q, placeholder: "Player (by or to)…", oninput: e => { F.q = e.target.value; render(); }});
+  }
+  const filters = el("section", {class: "panel"}, el("div", {class: "filters"},
+    search, sel("group", "All raid groups", names), sel("kind", "All kinds", kinds),
+    el("button", {disabled: !rows.length, title: "Download the entries shown as a spreadsheet (CSV)", onclick: () => csv(rows, sg)}, "Download CSV")));
+
+  const body = [];
+  for (const [g, sessions] of order) {
+    const n = [...sessions.values()].reduce((s, l) => s + l.length, 0);
+    body.push(el("div", {class: "grp"}, g, el("span", {class: "small"}, `${sessions.size} session${sessions.size === 1 ? "" : "s"} · ${n} entr${n === 1 ? "y" : "ies"}`)));
+    const panel = el("section", {class: "panel"});
+    const sorted = [...sessions].sort((x, y) => (x[0] === "-") - (y[0] === "-") || y[1][0].t - x[1][0].t);
+    sorted.forEach(([sid, list], idx) => {
+      const asc = list.slice().sort((x, y) => x.t - y.t);
+      const key = g + "|" + sid, first = new Date(asc[0].t * 1000);
+      const st = asc.find(e => e.k === "start");
+      const d = el("details", {class: "s"}, el("summary", {},
+        el("span", {class: "s-title"}, sid === "-" ? "No session" : `${dayText(first)} ${hm(first)}`),
+        sid === "-" ? null : el("span", {class: "small", title: "Session id"}, sid.length > 14 ? sid.slice(0, 14) + "…" : sid),
+        st && st.by ? el("span", {class: "small"}, `started by ${st.by}`) : null,
+        el("span", {class: "small"}, `${asc.length} entr${asc.length === 1 ? "y" : "ies"}`)),
+        asc.map(entryRow));
+      const want = idx === 0 && sid !== "-"; // the newest session of each group starts open
+      d.open = OPEN.has(key) ? OPEN.get(key) : want;
+      d.addEventListener("toggle", () => { if (d.open !== want || OPEN.has(key)) OPEN.set(key, d.open); });
+      panel.append(d);
+    });
+    body.push(panel);
+  }
+  if (!rows.length) body.push(el("div", {class: "msg", style: "margin:24px auto"},
+    err ? "" : !loaded ? "Loading…" : LOG.length ? "No entry matches the filters." : "No loot log entries yet."));
+  const foot = el("div", {class: "foot"}, full ? el("span", {class: "small"}, LOG.length ? "That's everything." : "")
+    : el("button", {onclick: () => { shown += PAGE; subscribe(); }}, `Load ${PAGE} older`));
+  $("#app").replaceChildren(...(err ? [el("div", {class: "banner"}, err)] : []), filters, ...body, foot);
+  if (focus) { search.focus(); search.setSelectionRange(...focus); }
+}
+
+// session -> raid group from the public loot docs (nice to have; the log works without them)
+async function loadGroups() {
+  try {
+    const [r, l] = await Promise.all([getDoc(doc(db, "rosters", "main")).catch(() => null),
+      getDocs(query(collection(db, "loot"), orderBy("t", "desc"), limit(PAGE)))]);
+    GROUPS = {};
+    if (r && r.exists()) for (const gr of (r.data().state && r.data().state.groups) || []) GROUPS[gr.id] = gr.name;
+    LOOT_GROUP = {};
+    for (const d of l.docs) {
+      const x = d.data(), g = (x.gid && GROUPS[x.gid]) || str(x.group, 24) || (x.gid ? "Former group" : "");
+      if (x.sid && g && !LOOT_GROUP[x.sid]) LOOT_GROUP[str(x.sid, 80)] = g;
+    }
+  } catch (e) { console.debug("Loot groups not loaded:", e.code || e.message); }
+  if (stop) render();
+}
+
+function subscribe() {
+  if (stop) stop();
+  stop = onSnapshot(query(collection(db, "lootLog"), orderBy("t", "desc"), limit(shown)), snap => {
+    LOG = snap.docs.map(d => clean(d.id, d.data())).filter(Boolean);
+    full = snap.size < shown; err = ""; loaded = true;
+    render();
+  }, e => {
+    loaded = true;
+    err = e.code === "permission-denied" ? "Not allowed to read the loot log. The loot log rules may not be published yet." : "Could not load: " + e.message;
+    render();
+  });
+}
+
+const app = initializeApp(firebaseConfig);
+db = getFirestore(app);
+officerAccess(app, db).watch(ok => {
+  if (!ok) { if (stop) { stop(); stop = null; } LOG = []; LOOT_GROUP = {}; loaded = false; message("The loot log is for officers. Unlock editing with your officer key on the roster page first.", "← Go to the raid roster"); return; }
+  if (!stop) { subscribe(); loadGroups(); }
+});
+
+// local testing with sample entries (no Firestore); lootDocs = [{sid, group}]
+window.lootLogPreview = (entries, lootDocs = []) => {
+  if (stop) { stop(); stop = null; }
+  loaded = true;
+  LOG = entries.map((e, i) => clean("p" + i, e)).filter(Boolean).sort((x, y) => y.t - x.t); full = true; err = "";
+  LOOT_GROUP = {}; for (const l of lootDocs) LOOT_GROUP[l.sid] = l.group;
+  render();
+};
+</script>
+</body>
+</html>

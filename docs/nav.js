@@ -5,10 +5,12 @@
     ["schedule.html", "Raid schedule", "Each group's raid days, next raid dates, event pictures and channel"],
     ["group.html", "Group dashboard", "One raid group on one page: roster, schedule, events, loot"],
     ["loot.html", "Loot history", "Who got which item, raid by raid"],
+    ["armory.html", "Armory", "What each guild character wears: gear, enchants, professions"],
     ["help.html", "Officer guide", "How every page works, for officers"],
     null,
     ["bot.html", "Bot settings", "Discord bot chat settings (officers)", "pg-off"],
     ["audit.html", "Audit log", "Every change made on the site: who, when, what (officers)", "pg-off"],
+    ["lootlog.html", "Loot log", "Raw loot council log by raid group (officers)", "pg-off"],
     ["matching.html", "Discord matching", "Discord name matching (private link)", "pg-key"],
   ];
   const here = (location.pathname.split("/").pop() || "index").replace(/\.html$/, "");
@@ -68,7 +70,7 @@
     sync();
     new MutationObserver(sync).observe(document.body, {attributes: true, attributeFilter: ["class"]});
   } else {
-    setOff(here === "bot" || here === "audit" || read("hyOfficer") === "1");
+    setOff(here === "bot" || here === "audit" || here === "lootlog" || read("hyOfficer") === "1");
   }
   nav.toggleAttribute("data-key", here === "matching" || !!read("matchingKey"));
 })();

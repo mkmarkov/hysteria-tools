@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hysteria · Armory</title>
+<link rel="stylesheet" href="nav.css?v=3">
+<script src="nav.js?v=4" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2b303b; --text:#e6e6e6; --muted:#8b93a3;
+  --gold:#e8c46a; --danger:#e5605b; --ok:#5fbf77; --warn:#ffb35c; --accent:#6aa6ff;
+  --Warrior:#C69B6D; --Warlock:#8788EE; --Mage:#3FC7EB; --Priest:#FFFFFF; --Druid:#FF7C0A;
+  --Shaman:#0070DD; --Paladin:#F48CBA; --Rogue:#FFF468; --Hunter:#AAD372; --Unknown:#a3a9b5;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button:hover{border-color:#4a5262}
+input{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+a{color:#8fb8ff}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
+h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
+h2{font-family:Cinzel,serif;font-size:15px;margin:0;padding:10px 14px 6px;color:var(--gold)}
+.spacer{flex:1}
+.small{font-size:12px;color:var(--muted)}
+main{max-width:1040px;margin:0 auto;padding:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:12px;overflow:hidden}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px}
+.filters input{flex:1;min-width:180px}
+.row{display:grid;grid-template-columns:minmax(0,2fr) 60px 70px minmax(0,1.2fr);gap:10px;align-items:baseline;padding:7px 14px;border-top:1px solid #20242d;cursor:pointer}
+.row.hd{cursor:default;color:var(--muted);font-size:12px;border-top:none}
+.row:not(.hd):hover{background:var(--panel2)}
+.row .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .num,.row .dt{color:var(--muted);font-variant-numeric:tabular-nums}
+.row .num{text-align:right}
+.who{padding:10px 14px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.who b{font-family:Cinzel,serif;font-size:20px}
+.slot{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:5px 14px;border-top:1px solid #20242d}
+.slot .sn{color:var(--muted)}
+.slot .it{overflow-wrap:anywhere}
+.slot .it a{text-decoration:none}
+.slot .it a:hover{text-decoration:underline}
+.slot .em{color:var(--muted);font-style:italic}
+.ench{font-size:12px;white-space:nowrap}
+.ench.ok{color:var(--ok)}.ench.warn{color:var(--warn)}
+.prof{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:5px 14px;border-top:1px solid #20242d}
+.prof span:last-child{font-variant-numeric:tabular-nums;color:var(--muted)}
+.pad{padding:6px 14px 12px;color:var(--muted)}
+.msg{max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
+.banner{padding:10px 14px;border-radius:8px;margin-bottom:12px;border:1px solid;background:#2b1e1e;border-color:#6b2f2f;color:#ffd0cc}
+@media (max-width:760px){
+  .row{grid-template-columns:minmax(0,1fr) 44px 56px}.row .dt{grid-column:1/-1}
+  .slot{grid-template-columns:90px minmax(0,1fr)}.slot .ench{grid-column:2}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Hysteria · Armory</h1>
+  <span class="small" id="count"></span>
+  <span class="spacer"></span>
+</header>
+<main id="app"><div class="msg">Loading…</div></main>
+
+<script type="module">
+// Public, view-only gear page. An officer's Hysteria Helper uploads one document per character to Firestore
+// armory/{name lower-cased, spaces as _}; guild/roster tells which characters are mains and alts of each other.
+// Item names come from the loot awards (loot/{id}.name); an item never awarded shows as "Item <id>".
+import { firebaseConfig } from "./firebase-config.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, getDocs, doc, getDoc, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "value") n.value = v;
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+};
+
+const ITEM_URL = id => `https://www.wowhead.com/classic/item=${id}`;
+const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
+const ITEM_NAMES = {}; // itemID -> {n, q}
+// inventory slot numbers, in display order; 3rd = enchant: 2 warn when missing, 1 only show when enchanted
+const SLOTS = [
+  [1, "Head", 2], [2, "Neck"], [3, "Shoulder", 2], [15, "Back", 2], [5, "Chest", 2], [9, "Wrist", 2], [10, "Hands", 2],
+  [6, "Waist"], [7, "Legs", 2], [8, "Feet", 2], [11, "Ring 1"], [12, "Ring 2"], [13, "Trinket 1"], [14, "Trinket 2"],
+  [16, "Main hand", 2], [17, "Off hand", 1], [18, "Ranged", 1]];
+const PROFS = {164: "Blacksmithing", 165: "Leatherworking", 171: "Alchemy", 182: "Herbalism", 186: "Mining", 197: "Tailoring",
+  202: "Engineering", 333: "Enchanting", 393: "Skinning", 129: "First Aid", 185: "Cooking", 356: "Fishing"};
+const CLASSES = new Set(["WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID"]);
+
+let db = null, CHARS = [], FAMILY = Object.create(null), fromList = false, err = "", loaded = false, q = "", preview = false;
+
+const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const clsName = c => CLASSES.has(c) ? c[0] + c.slice(1).toLowerCase() : "Unknown";
+const dateText = t => t ? new Date(t * 1000).toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"}) : "never";
+const num = v => Number.isInteger(v) ? v : 0;
+
+function clean(id, d) {
+  if (!d || typeof d.name !== "string" || !d.name) return null;
+  const str = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
+  const items = {};
+  if (d.items && typeof d.items === "object")
+    for (const [k, v] of Object.entries(d.items)) if (/^\d{1,2}$/.test(k) && typeof v === "string") items[k] = v.slice(0, 200);
+  const profs = Array.isArray(d.profs) ? d.profs.filter(p => p && Number.isInteger(p.id)).slice(0, 6)
+    .map(p => ({id: p.id, rank: num(p.rank), max: num(p.max)})) : [];
+  return {id, name: d.name.slice(0, 48), cls: clsName(d.class), race: str(d.race, 20), level: num(d.level), ilvl: num(d.ilvl),
+    items, profs, reportedAt: num(d.reportedAt)};
+}
+
+const setGuild = d => {
+  FAMILY = Object.create(null);
+  for (const c of (d && d.chars) || []) if (c && c.n) FAMILY[fold(c.n)] = fold(c.m || c.n);
+};
+const famOf = c => FAMILY[fold(c.name)] || fold(c.name);
+
+function matches(c, text) {
+  if (!text) return true;
+  if (fold(c.name).includes(text)) return true;
+  const f = famOf(c);
+  return Object.keys(FAMILY).some(n => FAMILY[n] === f && n.includes(text)) || f.includes(text);
+}
+
+const parseItem = s => {
+  const p = String(s || "").split(":");
+  return /^\d{1,12}$/.test(p[1] || "") ? {id: p[1], ench: Number(p[2]) > 0} : null;
+};
+
+async function loadNames(c) {
+  // best effort: names of this character's items from the loot awards (at most 17 ids, `in` allows 30)
+  const ids = [...new Set(Object.values(c.items).map(parseItem).filter(Boolean).map(x => Number(x.id)))].filter(i => i > 0 && !(i in ITEM_NAMES));
+  if (!ids.length || preview) return;
+  try {
+    const snap = await getDocs(query(collection(db, "loot"), where("itemID", "in", ids.slice(0, 30))));
+    for (const i of ids) ITEM_NAMES[i] = null;
+    for (const d of snap.docs) {
+      const x = d.data();
+      if (Number.isInteger(x.itemID) && typeof x.name === "string" && x.name.trim())
+        ITEM_NAMES[x.itemID] = {n: x.name.trim().slice(0, 100), q: Number.isInteger(x.q) && x.q >= 0 && x.q <= 7 ? x.q : null};
+    }
+  } catch (e) { /* names are optional */ }
+}
+
+function itemLink(id) {
+  const n = ITEM_NAMES[Number(id)] || null;
+  return el("a", {href: ITEM_URL(id), target: "_blank", rel: "noopener",
+    style: n && QUALITY[n.q] ? `color:${QUALITY[n.q]}` : null}, n ? n.n : `Item ${id}`);
+}
+
+const selected = () => { const m = /^#c=(.+)$/.exec(location.hash); try { return m ? decodeURIComponent(m[1]) : ""; } catch (e) { return ""; } };
+const open = id => { fromList = true; location.hash = "c=" + encodeURIComponent(id); scrollTo(0, 0); };
+const nameStyle = c => `color:var(--${c.cls})`;
+
+function renderList() {
+  const text = fold(q.trim());
+  const rows = CHARS.filter(c => matches(c, text));
+  $("#count").textContent = CHARS.length ? `${rows.length} of ${CHARS.length} characters` : "";
+  const search = el("input", {type: "search", id: "q", placeholder: "Search characters (also finds mains and alts)…", value: q,
+    oninput: e => { q = e.target.value; const p = e.target.selectionStart; render(); const s = $("#q"); s.focus(); s.setSelectionRange(p, p); }});
+  const parts = [];
+  if (err) parts.push(el("div", {class: "banner"}, err));
+  if (!CHARS.length) {
+    parts.push(el("div", {class: "msg"}, loaded && !err ? "No gear reported yet. Characters appear here after they log in with the Hysteria addon." : err ? "" : "Loading…"));
+  } else {
+    parts.push(el("section", {class: "panel"}, el("div", {class: "filters"}, search)));
+    const list = el("section", {class: "panel"}, el("div", {class: "row hd"},
+      el("span", {}, "Character"), el("span", {class: "num"}, "Level"), el("span", {class: "num"}, "Item lvl"), el("span", {}, "Last report")));
+    for (const c of rows) list.append(el("div", {class: "row", tabindex: "0", role: "link", onclick: () => open(c.id),
+      onkeydown: e => { if (e.key === "Enter") open(c.id); }},
+      el("span", {class: "nm", style: nameStyle(c)}, c.name), el("span", {class: "num"}, String(c.level)),
+      el("span", {class: "num"}, c.ilvl ? String(c.ilvl) : "-"), el("span", {class: "dt"}, dateText(c.reportedAt))));
+    if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"}, "No character matches."));
+    parts.push(list);
+  }
+  $("#app").replaceChildren(...parts);
+}
+
+function renderDetail(c) {
+  $("#count").textContent = "";
+  const parts = [el("div", {}, el("button", {onclick: () => { if (fromList) history.back(); else location.hash = ""; }}, "← All characters")), el("div", {style: "height:12px"})];
+  parts.push(el("section", {class: "panel who"}, el("b", {style: nameStyle(c)}, c.name),
+    el("span", {}, [`Level ${c.level}`, c.race, c.cls !== "Unknown" ? c.cls : ""].filter(Boolean).join(" ")),
+    el("span", {class: "small"}, `Item level ${c.ilvl || "-"} · reported ${dateText(c.reportedAt)}`)));
+  const gear = el("section", {class: "panel"}, el("h2", {}, "Gear"));
+  for (const [slot, label, canEnchant] of SLOTS) {
+    const it = c.items[slot] ? parseItem(c.items[slot]) : null;
+    gear.append(el("div", {class: "slot"}, el("span", {class: "sn"}, label),
+      el("span", {class: "it"}, it ? itemLink(it.id) : el("span", {class: "em"}, "empty")),
+      el("span", {class: "ench " + (it && it.ench ? "ok" : "warn")}, it && canEnchant && (it.ench || (canEnchant === 2 && c.level >= 60)) ? (it.ench ? "enchanted" : "missing enchant") : "")));
+  }
+  parts.push(gear);
+  const pr = el("section", {class: "panel"}, el("h2", {}, "Professions"));
+  for (const p of c.profs) pr.append(el("div", {class: "prof"}, el("span", {}, PROFS[p.id] || `Profession ${p.id}`), el("span", {}, `${p.rank} / ${p.max}`)));
+  if (!c.profs.length) pr.append(el("div", {class: "pad"}, "None reported."));
+  parts.push(pr);
+  parts.push(el("section", {class: "panel"}, el("h2", {}, "Consumables"), el("div", {class: "pad"}, "Not tracked yet")));
+  $("#app").replaceChildren(...parts);
+}
+
+async function render() {
+  const id = selected();
+  const c = id && CHARS.find(x => x.id === id);
+  if (c) {
+    renderDetail(c);
+    await loadNames(c);
+    if (selected() === id) renderDetail(c);
+  } else if (id && loaded) {
+    $("#count").textContent = "";
+    $("#app").replaceChildren(el("div", {class: "msg"}, "That character has no gear data. ", el("a", {href: "#"}, "Show all characters")));
+  } else renderList();
+}
+
+async function load() {
+  const [a, g] = await Promise.allSettled([getDocs(collection(db, "armory")), getDoc(doc(db, "guild", "roster"))]);
+  if (preview) return;
+  if (g.status === "fulfilled" && g.value.exists()) setGuild(g.value.data());
+  if (a.status === "fulfilled") { CHARS = a.value.docs.map(d => clean(d.id, d.data())).filter(Boolean); err = ""; }
+  else err = "Could not load: " + a.reason.message;
+  CHARS.sort((x, y) => x.name.localeCompare(y.name));
+  loaded = true; render();
+}
+
+addEventListener("hashchange", render);
+db = getFirestore(initializeApp(firebaseConfig));
+load();
+
+// local testing with sample data (no Firestore): armoryPreview({armory: [<docs with id>], guild: <guild/roster doc>})
+window.armoryPreview = ({armory = [], guild = null, names = {}} = {}) => {
+  preview = true;
+  if (guild) setGuild(guild);
+  Object.assign(ITEM_NAMES, names);
+  CHARS = armory.map(d => clean(d.id, d)).filter(Boolean).sort((x, y) => x.name.localeCompare(y.name));
+  loaded = true; err = ""; render();
+};
+</script>
+</body>
+</html>
