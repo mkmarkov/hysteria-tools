@@ -26,6 +26,24 @@ const LINES = {
     ["Stamina +9", [852, 929]]],
 };
 
+// Consumables: exact label of a lower tier of the same line -> best tier. Classic names, same line only
+// (healing / mana potions, rage potions, sharpening stones, weightstones, wizard / mana oils, Agility elixirs).
+// Not from the Forever database: a label that does not match exactly just gets no hint.
+const TIERS = [
+  ["Major Healing Potion", ["Minor Healing Potion", "Lesser Healing Potion", "Healing Potion", "Greater Healing Potion", "Superior Healing Potion"]],
+  ["Major Mana Potion", ["Minor Mana Potion", "Lesser Mana Potion", "Mana Potion", "Greater Mana Potion", "Superior Mana Potion"]],
+  ["Mighty Rage Potion", ["Rage Potion", "Great Rage Potion"]],
+  ["Dense Sharpening Stone", ["Rough Sharpening Stone", "Coarse Sharpening Stone", "Heavy Sharpening Stone", "Solid Sharpening Stone"]],
+  ["Dense Weightstone", ["Rough Weightstone", "Coarse Weightstone", "Heavy Weightstone", "Solid Weightstone"]],
+  ["Brilliant Wizard Oil", ["Minor Wizard Oil", "Lesser Wizard Oil", "Wizard Oil"]],
+  ["Brilliant Mana Oil", ["Minor Mana Oil", "Lesser Mana Oil"]],
+  ["Elixir of Greater Agility", ["Elixir of Minor Agility", "Elixir of Lesser Agility", "Elixir of Agility"]],
+];
+
+// WEAKER[label] -> better label
+export const WEAKER = Object.create(null);
+for (const [best, labels] of TIERS) for (const l of labels) WEAKER[l] = best;
+
 // BETTER[slot][enchantId] -> text of the best rank of that line
 export const BETTER = {};
 for (const [slot, lines] of Object.entries(LINES)) {
