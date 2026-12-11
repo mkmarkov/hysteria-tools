@@ -124,7 +124,8 @@ function clean(id, d) {
   const iid = Number.isInteger(d.itemID) && d.itemID > 0 ? d.itemID : Number((/^item:(\d+)/.exec(str(d.item, 200)) || [])[1]) || 0;
   if (iid && typeof d.name === "string" && d.name.trim())
     ITEM_NAMES[iid] = {n: d.name.trim().slice(0, 100), q: Number.isInteger(d.q) && d.q >= 0 && d.q <= 7 ? d.q : null};
-  return {id, t: d.t, sid: str(d.sid, 80), gid: str(d.gid, 20), group: str(d.group, 24), instance: str(d.instance, 60),
+  const wgid = str(d.wgid, 20);
+  return {id, t: d.t, sid: str(d.sid, 80), gid: str(d.gid, 20), wgid: /^g[0-9]{1,6}$/.test(wgid) ? wgid : "", group: str(d.group, 24), instance: str(d.instance, 60),
     boss: str(d.boss, 60), item: str(d.item, 200), itemID: Number.isInteger(d.itemID) ? d.itemID : 0, winner: d.winner.slice(0, 40),
     response: str(d.response, 16), rcode: Number.isInteger(d.rcode) ? d.rcode : 0, reason: str(d.reason, 40),
     method: str(d.method, 10), given: Number.isInteger(d.given) ? d.given : 0, void: d.void === true,
@@ -161,7 +162,7 @@ const setGuild = d => { CLASS = {}; for (const c of (d && d.chars) || []) if (c 
 function filtered() {
   const q = fold(F.q.trim());
   return AWARDS.filter(a => !a.void && (F.other || !isOther(a))
-    && (!F.gid || (a.gid || "group:" + a.group) === F.gid)
+    && (!F.gid || (a.gid || "group:" + a.group) === F.gid || a.wgid === F.gid)
     && (!F.boss || a.boss === F.boss)
     && (!F.winner || fold(a.winner) === fold(F.winner))
     && (!q || fold(`${a.winner} ${itemName(itemId(a))} ${itemId(a)} ${a.boss} ${a.instance} ${groupName(a)} ${a.response} ${a.reason}`).includes(q)));
@@ -172,15 +173,15 @@ function answerTag(a) {
   const kids = [];
   if (a.response) kids.push(el("span", {class: "tag " + (a.rcode === 1 ? "need" : "off")}, a.response));
   if (a.reason) kids.push(" ", a.reason);
-  if (!a.given) kids.push(" ", el("span", {class: "tag wait", title: "Not handed over yet (or not confirmed)"}, "pending"));
+  if (!a.given) kids.push(" ", el("span", {class: "tag wait", title: "Not marked as handed over (it may still have been traded)"}, "not confirmed"));
   return kids;
 }
 
 function csv(rows) {
   const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const head = ["time", "raid group", "instance", "boss", "item id", "item", "winner", "answer", "reason"];
+  const head = ["time", "raid group", "instance", "boss", "item id", "item", "winner", "answer", "reason", "winner group"];
   const lines = [head.map(cell).join(",")].concat(rows.map(a => [toDate(a.t).toISOString(), groupName(a), a.instance, a.boss,
-    itemId(a) || "", itemName(itemId(a)), a.winner, a.response, a.reason].map(cell).join(",")));
+    itemId(a) || "", itemName(itemId(a)), a.winner, a.response, a.reason, a.wgid ? GROUPS[a.wgid] || "Former group" : ""].map(cell).join(",")));
   const link = el("a", {href: URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], {type: "text/csv"})),
     download: `hysteria-loot-${new Date().toISOString().slice(0, 10)}.csv`});
   link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -197,7 +198,10 @@ function render() {
   const opt = (key, all, pairs) => el("select", {onchange: e => { F[key] = e.target.value; render(); }},
     el("option", {value: ""}, all), pairs.map(([v, l]) => { const o = el("option", {value: v}, l); o.selected = F[key] === v; return o; }));
   const groups = new Map();
-  for (const a of AWARDS) { const k = a.gid || "group:" + a.group; if (!groups.has(k)) groups.set(k, groupName(a) || "No group"); }
+  for (const a of AWARDS) {
+    const k = a.gid || "group:" + a.group; if (!groups.has(k)) groups.set(k, groupName(a) || "No group");
+    if (a.wgid && !groups.has(a.wgid)) groups.set(a.wgid, GROUPS[a.wgid] || "Former group");
+  }
   const bosses = [...new Set(AWARDS.map(a => a.boss).filter(Boolean))].sort((x, y) => x.localeCompare(y));
   const search = el("input", {type: "search", placeholder: "Search items, players, bosses…", value: F.q,
     oninput: e => { F.q = e.target.value; const pos = e.target.selectionStart; render(); const s = $("#q"); s.focus(); s.setSelectionRange(pos, pos); }});
@@ -248,7 +252,8 @@ function render() {
       el("span", {class: "win", style: `color:var(--${clsOf(a.winner)})`, title: `Show everything ${a.winner} got`,
         onclick: () => { F.winner = a.winner; render(); scrollTo(0, 0); }}, a.winner),
       el("span", {class: "ans"}, answerTag(a)),
-      el("span", {class: "boss"}, a.boss || a.instance || "")));
+      el("span", {class: "boss"}, a.boss || a.instance || "",
+        a.wgid && a.wgid !== a.gid ? el("span", {class: "tag", style: "margin-left:6px;color:var(--muted)", title: "Winner's raid group"}, GROUPS[a.wgid] || "Former group") : null)));
   }
   if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"},
     err ? "" : loading ? "Loading…" : AWARDS.length ? "No award matches the filters." : "No loot recorded yet. Awards from the guild addon's loot council show up here."));

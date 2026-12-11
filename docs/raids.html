@@ -69,6 +69,10 @@ a.nm:hover{text-decoration:underline}
 .e .win{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .e .ans,.e .boss{color:var(--muted);overflow-wrap:anywhere}
 .e.other .item a,.e.other .win{opacity:.6}
+.nmw{display:flex;gap:6px;align-items:baseline;min-width:0}.nmw a.nm{min-width:0}.nmw .tag{flex:none}
+.lchips{display:flex;flex-wrap:wrap;gap:6px;padding:2px 14px 8px;align-items:center}
+button.chip.sel{border-color:var(--gold);color:var(--gold)}
+.tag.grp{color:var(--muted)}.row .grp .tag{margin-right:6px}
 .tag{font-size:11px;padding:0 6px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;display:inline-block}
 .tag.need{color:var(--ok);border-color:#2f6b40}.tag.off{color:var(--accent);border-color:#3d5687}
 .tag.de{color:#d29bff;border-color:#5a3d7a}.tag.wait{color:var(--warn);border-color:#6b4a23}
@@ -111,14 +115,15 @@ a.nm:hover{text-decoration:underline}
 <main id="app"><div class="msg">Loading…</div></main>
 
 <script type="module">
-// Public, view-only raid nights. An officer's Hysteria Helper uploads one document per raid group per night to
-// Firestore raids/{gid}_{YYYYMMDD}: zone, times, boss encounters and who was in the raid (snapshots seen / total).
-// Loot (loot, by time) and consumables (consumes/{charKey}_{YYYYMMDD}) are joined on the detail page.
+// Public, view-only raid runs. An officer's Hysteria Helper uploads one document per instance run to Firestore
+// raids/{gid}_{zone key}_{YYYYMMDD} (older documents: {gid}_{YYYYMMDD}, one per group per night): zone, times, boss
+// encounters, who was in the raid (snapshots seen / total), the groups present (gids) and the run's loot document ids (awards).
+// Loot (by award ids, else by time) and consumables (consumes/{charKey}_{YYYYMMDD}) are joined on the detail page.
 // cleanRaid() is the one place that knows the document shape; nightOf() is the one place that knows what a "night" is.
 import { firebaseConfig } from "./firebase-config.js";
 import { WEAKER } from "./armory-data.js?v=3";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, collection, query, orderBy, limit, startAfter, where, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, query, orderBy, limit, startAfter, where, documentId, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -137,16 +142,21 @@ const el = (tag, attrs = {}, ...kids) => {
 const PAGE = 60, CONS_CAP = 45, CONS_PAR = 6;
 const CLASSES = new Set(["WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID"]);
 const WCL_RE = /^https:\/\/(forever|www|classic|fresh|vanilla)\.warcraftlogs\.com\/reports\/[A-Za-z0-9]{8,32}$/;
-const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
+const ID_RE = /^[a-z0-9_]{1,40}_[0-9]{8}$/;
+const GID_RE = /^(g[0-9]{1,6}|nogroup)$/;
+const AWARD_RE = /^loot_[a-z0-9_]{1,195}$/;
+const AWARDS_MAX = 100, AWARD_CHUNK = 30, AWARD_PAR = 3;
 const ITEM_URL = id => `https://www.wowhead.com/classic/item=${id}`;
 const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
 const OTHER_REASONS = new Set(["disenchant", "bank"]);
 
 let db = null, preview = false, RAIDS = [], lastDoc = null, full = false, err = "", loading = false, loaded = false, warned = false;
 let GROUPS = Object.create(null); // gid -> name (rosters/main)
+let MEMBER = Object.create(null); // folded character name -> gid (rosters/main slots)
 let EXTRA = Object.create(null); // nights opened by link but not reached by paging yet: detail only
 let LOOT = Object.create(null), CONS = Object.create(null); // raid id -> "loading" | data | null (failed)
-let ITEM_NAMES = Object.create(null), PLOOT = [], PCONS = Object.create(null), fromList = false;
+let ITEM_NAMES = Object.create(null), PLOOT = [], PRAW = [], PFAIL = new Set(), PCONS = Object.create(null), fromList = false;
+let CHIP = {id: "", gid: ""}; // loot filter chip of the open run
 const F = {exact: false, gid: "", zone: "", q: "", view: "nights", sort: "pct", dir: -1};
 
 const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -181,7 +191,8 @@ const durText = s => { const m = Math.round(s / 60); return m >= 60 ? `${Math.fl
 const NIGHT_SHIFT = 6 * 3600;
 const nightOf = t => { const d = new Date((t - NIGHT_SHIFT) * 1000); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
 
-// One raid night as the page uses it, or null when the document isn't usable. The only place that reads raid fields.
+// One raid run as the page uses it, or null when the document isn't usable. The only place that reads raid fields.
+// Older documents have no gids / zk / awards: gids = [gid], awards = null (loot is then joined by time).
 function cleanRaid(id, d) {
   if (!d || typeof d !== "object" || typeof id !== "string" || !ID_RE.test(id)) return null;
   const date = str(d.date, 10);
@@ -194,8 +205,9 @@ function cleanRaid(id, d) {
     const name = str(n, 48).trim(), key = charKey(name);
     if (!name || seen.has(key) || !a || typeof a !== "object") continue;
     seen.add(key);
+    const g = str(a.g, 20);
     const of = has(a.of) ? int(a.of, 9999) : snapshots;
-    attendees.push({name, key, cls: clsName(a.class), of, seen: has(a.seen) ? Math.min(int(a.seen, 9999), of || 9999) : of});
+    attendees.push({name, key, cls: clsName(a.class), g: GID_RE.test(g) ? g : "", of, seen: has(a.seen) ? Math.min(int(a.seen, 9999), of || 9999) : of});
   }
   attendees.sort((x, y) => x.name.localeCompare(y.name));
   const bosses = (Array.isArray(d.bosses) ? d.bosses : []).filter(b => b && typeof b.name === "string" && b.name).slice(0, 60)
@@ -203,8 +215,13 @@ function cleanRaid(id, d) {
     .sort((x, y) => x.at - y.at);
   const wcl = typeof d.wcl === "string" && /^\S{1,200}$/.test(d.wcl) && WCL_RE.test(d.wcl) ? d.wcl : "";
   const gid = str(d.gid, 40) || "nogroup";
-  return {id, date, gid, group: str(d.group, 40), zone: str(d.zone, 60), start: stamp(d.start), end: stamp(d.end),
-    bosses, attendees, snapshots, wcl, rev: int(d.rev, 1e9)};
+  const gids = [gid];
+  if (Array.isArray(d.gids)) for (const g of d.gids) if (typeof g === "string" && GID_RE.test(g) && !gids.includes(g) && gids.length < 4) gids.push(g);
+  for (const a of attendees) if (!gids.includes(a.g)) a.g = "";
+  const awards = Array.isArray(d.awards) ? [...new Set(d.awards.filter(x => typeof x === "string" && AWARD_RE.test(x)))].slice(0, AWARDS_MAX) : null;
+  const zk = str(d.zk, 16);
+  return {id, date, gid, gids, zk: /^[a-z0-9]{1,16}$/.test(zk) ? zk : "", group: str(d.group, 60), zone: str(d.zone, 60), start: stamp(d.start), end: stamp(d.end),
+    bosses, attendees, snapshots, awards, wcl, rev: int(d.rev, 1e9)};
 }
 
 // one loot award (see loot.html); null when unusable
@@ -213,7 +230,8 @@ function cleanAward(id, d) {
   const iid = Number.isInteger(d.itemID) && d.itemID > 0 ? d.itemID : Number((/^item:(\d+)/.exec(str(d.item, 200)) || [])[1]) || 0;
   if (iid && typeof d.name === "string" && d.name.trim())
     ITEM_NAMES[iid] = {n: d.name.trim().slice(0, 100), q: Number.isInteger(d.q) && d.q >= 0 && d.q <= 7 ? d.q : null};
-  return {id, t: d.t, gid: str(d.gid, 40) || "nogroup", group: str(d.group, 40), itemID: iid, winner: d.winner.slice(0, 40), boss: str(d.boss, 60), instance: str(d.instance, 60),
+  const wgid = str(d.wgid, 20);
+  return {id, t: d.t, gid: str(d.gid, 40) || "nogroup", wgid: /^g[0-9]{1,6}$/.test(wgid) ? wgid : "", group: str(d.group, 40), itemID: iid, winner: d.winner.slice(0, 40), boss: str(d.boss, 60), instance: str(d.instance, 60),
     response: str(d.response, 16), rcode: Number.isInteger(d.rcode) ? d.rcode : 0, reason: str(d.reason, 40), given: Number.isInteger(d.given) ? d.given : 0};
 }
 
@@ -226,14 +244,21 @@ function cleanNight(id, d) {
   return {key: m[1], pulls: int(d.pulls, 9999), buffs: map(d.buffs), weapon: map(d.weapon), used: map(d.used)};
 }
 
-const groupName = r => r.group || GROUPS[r.gid] || (r.gid === "nogroup" ? "No group" : "Former group");
+const gidName = g => GROUPS[g] || (g === "nogroup" ? "No group" : "Former group");
+const merged = r => r.gids.length > 1;
+// one name per gid of a run: split from the "A + B" label when it fits, else the roster
+const gidNames = r => { const p = r.group.split(" + "); return r.gids.map((g, i) => (r.gids.length === 1 ? r.group : p.length === r.gids.length ? p[i] : "") || gidName(g)); };
+const groupName = r => r.group || gidNames(r).join(" + ");
 const setRoster = d => {
-  GROUPS = Object.create(null);
-  for (const g of (d && d.state && d.state.groups) || []) if (g && g.id) GROUPS[String(g.id)] = String(g.name || "Group").slice(0, 40);
+  GROUPS = Object.create(null); MEMBER = Object.create(null);
+  for (const g of (d && d.state && d.state.groups) || []) if (g && g.id) {
+    GROUPS[String(g.id)] = String(g.name || "Group").slice(0, 40);
+    for (const s of Array.isArray(g.slots) ? g.slots : []) { const k = fold(s && (s.char || s.old)); if (k && !(k in MEMBER)) MEMBER[k] = String(g.id); }
+  }
 };
 const warn = e => { if (!warned) { warned = true; console.warn("raids:", e && e.code || "", e && e.message || e); } };
 
-const byDate = (a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
+const byDate = (a, b) => b.date.localeCompare(a.date) || b.start - a.start || a.id.localeCompare(b.id);
 function addRaids(list) {
   const have = new Set(RAIDS.map(r => r.id));
   for (const r of list) if (r && !have.has(r.id)) { RAIDS.push(r); have.add(r.id); }
@@ -284,21 +309,51 @@ function nightBounds(date) {
 const LOOT_PAD = 3 * 3600;
 const lootRange = r => r.start && r.end > r.start ? [r.start - LOOT_PAD, r.end + LOOT_PAD] : nightBounds(r.date);
 const inNight = (r, t) => r.start && r.end > r.start ? t >= r.start - LOOT_PAD && t <= r.end + LOOT_PAD : nightOf(t) === r.date;
+
+// a run's own awards, fetched by id in chunks with a few at a time; a failed chunk only loses its own awards
+async function loadRunAwards(r) {
+  const chunks = [], got = new Map();
+  for (let i = 0; i < r.awards.length; i += AWARD_CHUNK) chunks.push(r.awards.slice(i, i + AWARD_CHUNK));
+  let failed = 0, next = 0;
+  const worker = async () => {
+    while (next < chunks.length) {
+      const ids = chunks[next++];
+      try {
+        let docs;
+        if (preview) {
+          if (ids.some(i => PFAIL.has(i))) throw new Error("preview: chunk failed");
+          docs = PRAW.filter(d => ids.includes(d.id)).map(d => [d.id, d]);
+        } else docs = (await getDocs(query(collection(db, "loot"), where(documentId(), "in", ids)))).docs.map(d => [d.id, d.data()]);
+        for (const [id, data] of docs) got.set(id, data);
+      } catch (e) { failed += ids.length; warn(e); }
+    }
+  };
+  await Promise.all(Array.from({length: Math.min(AWARD_PAR, chunks.length)}, worker));
+  if (failed && failed >= r.awards.length) return null;
+  const list = [...got].map(([id, data]) => cleanAward(id, data)).filter(Boolean).sort((x, y) => x.t - y.t);
+  return {list, missing: Math.max(0, r.awards.length - got.size - failed), failed};
+}
+
 async function loadLoot(r) {
   if (r.id in LOOT) return;
   LOOT[r.id] = "loading";
-  let awards = null;
-  if (preview) awards = PLOOT;
+  let res = null;
+  if (r.awards) res = r.awards.length ? await loadRunAwards(r) : {list: [], missing: 0, failed: 0};
   else {
-    const [lo, hi] = lootRange(r);
-    try {
-      awards = (await getDocs(query(collection(db, "loot"), where("t", ">=", lo), where("t", "<=", hi), orderBy("t"), limit(600)))).docs
-        .map(d => cleanAward(d.id, d.data())).filter(Boolean);
-    } catch (e) { warn(e); }
+    let awards = null;
+    if (preview) awards = PLOOT;
+    else {
+      const [lo, hi] = lootRange(r);
+      try {
+        awards = (await getDocs(query(collection(db, "loot"), where("t", ">=", lo), where("t", "<=", hi), orderBy("t"), limit(600)))).docs
+          .map(d => cleanAward(d.id, d.data())).filter(Boolean);
+      } catch (e) { warn(e); }
+    }
+    // a "nogroup" night takes awards of any group, but only to players who attended it
+    const who = new Set(r.attendees.map(a => fold(a.name)));
+    if (awards) res = {list: awards.filter(a => inNight(r, a.t) && (r.gid === "nogroup" ? who.has(fold(a.winner)) : a.gid === r.gid)).sort((x, y) => x.t - y.t), missing: 0, failed: 0};
   }
-  // a "nogroup" night takes awards of any group, but only to players who attended it
-  const who = new Set(r.attendees.map(a => fold(a.name)));
-  LOOT[r.id] = awards && awards.filter(a => inNight(r, a.t) && (r.gid === "nogroup" ? who.has(fold(a.winner)) : a.gid === r.gid)).sort((x, y) => x.t - y.t);
+  LOOT[r.id] = res;
   if (selectedId() === r.id) render();
 }
 
@@ -349,22 +404,22 @@ let lastP = null;
 // ---- list
 function filtered() {
   const q = fold(F.q.trim());
-  return RAIDS.filter(r => (!F.gid || r.gid === F.gid) && (!F.zone || r.zone === F.zone)
+  return RAIDS.filter(r => (!F.gid || r.gids.includes(F.gid)) && (!F.zone || r.zone === F.zone)
     && (!q || r.attendees.some(a => a.seen > 0 && (F.exact ? fold(a.name) === q : fold(a.name).includes(q)))));
 }
 
 function filterBar(showSearch) {
   const groups = new Map();
-  for (const r of RAIDS) if (!groups.has(r.gid)) groups.set(r.gid, groupName(r));
+  for (const r of RAIDS) gidNames(r).forEach((n, i) => { if (!groups.has(r.gids[i])) groups.set(r.gids[i], n); });
   const zones = [...new Set(RAIDS.map(r => r.zone).filter(Boolean))].sort((x, y) => x.localeCompare(y));
   if (F.gid && !groups.has(F.gid)) F.gid = "";
   if (F.zone && !zones.includes(F.zone)) F.zone = "";
   const opt = (key, all, pairs) => el("select", {onchange: e => { F[key] = e.target.value; render(); }},
     el("option", {value: ""}, all), pairs.map(([v, l]) => el("option", {value: v, selected: F[key] === v}, l)));
-  const search = el("input", {type: "search", id: "q", placeholder: showSearch ? "Player (shows the nights they attended)…" : "Find a player…", value: F.q, maxlength: 48,
+  const search = el("input", {type: "search", id: "q", placeholder: showSearch ? "Player (shows the runs they attended)…" : "Find a player…", value: F.q, maxlength: 48,
     oninput: e => { F.q = e.target.value; F.exact = false; const p = e.target.selectionStart; render(); const s = $("#q"); s.focus(); s.setSelectionRange(p, p); }});
   const seg = (v, t) => el("button", {class: F.view === v ? "on" : "", onclick: () => { F.view = v; render(); }}, t);
-  return el("section", {class: "panel"}, el("div", {class: "filters"}, el("div", {class: "seg"}, seg("nights", "Nights"), seg("players", "Players")),
+  return el("section", {class: "panel"}, el("div", {class: "filters"}, el("div", {class: "seg"}, seg("nights", "Runs"), seg("players", "Players")),
     search, opt("gid", "All raid groups", [...groups].sort((x, y) => x[1].localeCompare(y[1]))),
     opt("zone", "All zones", zones.map(z => [z, z]))));
 }
@@ -381,38 +436,38 @@ function nightsPanel(rows) {
     el("span", {}, "Bosses"), el("span", {}, "Attended"), el("span", {class: "wl"}, "Logs")));
   for (const r of rows) list.append(el("div", {class: "row", tabindex: "0", role: "link", onclick: () => open(r.id),
     onkeydown: e => { if (e.key === "Enter") open(r.id); }},
-    el("span", {class: "dt"}, dayText(r.date)), el("span", {class: "grp", title: groupName(r)}, groupName(r)),
+    el("span", {class: "dt"}, dayText(r.date)), el("span", {class: "grp", title: groupName(r)}, merged(r) ? el("span", {class: "tag grp"}, "merged") : null, groupName(r)),
     el("span", {class: "zn", title: r.zone}, r.zone || "-"), el("span", {class: "bs"}, bossCount(r)),
     el("span", {class: "at"}, `${present(r)} player${present(r) === 1 ? "" : "s"}`), el("span", {class: "wl"}, wclIcon(r))));
-  if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"}, "No raid night matches the filters."));
+  if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"}, "No raid run matches the filters."));
   return list;
 }
 
-// per character over the given nights: nights attended / nights of the groups they attended
-function playerStats(nights) {
-  const total = Object.create(null), P = Object.create(null);
-  for (const n of nights) total[n.gid] = (total[n.gid] || 0) + 1;
-  for (const n of nights) for (const a of n.attendees) {
-    if (!a.seen) continue;
-    const p = P[a.key] || (P[a.key] = {key: a.key, name: a.name, cls: a.cls, nights: 0, gids: new Set(), last: ""});
-    p.nights++; p.gids.add(n.gid);
+// per character over the given runs: runs attended / runs of the groups they attended as (a run counts for each group in its gids)
+function playerStats(runs, gid) {
+  const P = Object.create(null);
+  for (const n of runs) for (const a of n.attendees) {
+    const own = a.g || MEMBER[fold(a.name)] || n.gid;
+    if (!a.seen || (gid && own !== gid)) continue;
+    const p = P[a.key] || (P[a.key] = {key: a.key, name: a.name, cls: a.cls, nights: 0, gids: new Set(), ids: new Set(), last: ""});
+    p.nights++; p.gids.add(own); p.ids.add(n.id);
     if (n.date > p.last) { p.last = n.date; p.name = a.name; p.cls = a.cls; }
   }
-  return Object.values(P).map(p => { p.of = [...p.gids].reduce((s, g) => s + total[g], 0); p.pct = p.of ? Math.round(100 * p.nights / p.of) : 0; return p; });
+  return Object.values(P).map(p => { p.of = runs.filter(n => p.ids.has(n.id) || n.gids.some(g => p.gids.has(g))).length; p.pct = p.of ? Math.min(100, Math.round(100 * p.nights / p.of)) : 0; return p; });
 }
 
 function playersPanel(nights) {
   const q = fold(F.q.trim());
-  const rows = playerStats(nights).filter(p => !q || (F.exact ? fold(p.name) === q : fold(p.name).includes(q)));
+  const rows = playerStats(nights, F.gid).filter(p => !q || (F.exact ? fold(p.name) === q : fold(p.name).includes(q)));
   const cmp = {pct: (a, b) => a.pct - b.pct || a.nights - b.nights, name: (a, b) => a.name.localeCompare(b.name),
     nights: (a, b) => a.nights - b.nights, last: (a, b) => a.last.localeCompare(b.last)}[F.sort];
   rows.sort((a, b) => F.dir * cmp(a, b) || a.name.localeCompare(b.name));
   const head = (k, t, cls) => el("span", {class: cls || ""}, el("button", {class: "sort" + (F.sort === k ? " on" : ""),
     onclick: () => { F.dir = F.sort === k ? -F.dir : k === "name" ? 1 : -1; F.sort = k; render(); }}, t + (F.sort === k ? (F.dir < 0 ? " ▼" : " ▲") : "")));
   const list = el("section", {class: "panel"},
-    el("div", {class: "pad", style: "padding-bottom:6px"}, `Covers only the ${nights.length} loaded night${nights.length === 1 ? "" : "s"}`
-      + (full ? "" : " (older nights are not loaded)") + ". Attended = in at least one attendance snapshot; the total counts the nights of the raid groups the player attended."),
-    el("div", {class: "prow hd"}, head("name", "Player"), head("nights", "Nights"), head("pct", "%"), head("last", "Last night", "ls")));
+    el("div", {class: "pad", style: "padding-bottom:6px"}, `Covers only the ${nights.length} loaded run${nights.length === 1 ? "" : "s"}`
+      + (full ? "" : " (older runs are not loaded)") + ". Attended = in at least one attendance snapshot; the total counts the runs of the raid groups the player attended (a merged run counts for each of its groups)."),
+    el("div", {class: "prow hd"}, head("name", "Player"), head("nights", "Runs"), head("pct", "%"), head("last", "Last run", "ls")));
   for (const p of rows) list.append(el("div", {class: "prow"},
     el("a", {class: "nm", style: `color:var(--${p.cls})`, href: "armory.html#c=" + encodeURIComponent(p.key), title: p.name}, p.name),
     el("span", {class: "num"}, `${p.nights} / ${p.of}`), el("span", {class: p.pct >= 80 ? "ok" : p.pct > 0 ? "warn" : "mute"}, `${p.pct}%`),
@@ -423,18 +478,18 @@ function playersPanel(nights) {
 
 function renderList() {
   const rows = filtered();
-  $("#count").textContent = RAIDS.length ? `${rows.length} of ${RAIDS.length} nights loaded${full ? "" : "+"}` : "";
+  $("#count").textContent = RAIDS.length ? `${rows.length} of ${RAIDS.length} runs loaded${full ? "" : "+"}` : "";
   const parts = [];
   if (err) parts.push(el("div", {class: "banner"}, err));
   if (!RAIDS.length) {
     parts.push(el("div", {class: "msg"}, loading || !loaded ? "Loading…"
-      : "No raid nights recorded yet. Nights appear after an officer's addon takes attendance during a raid."));
+      : "No raid runs recorded yet. Runs appear after an officer's addon takes attendance during a raid."));
   } else {
     parts.push(filterBar(true));
     if (F.view === "players") {
-      parts.push(playersPanel(RAIDS.filter(r => (!F.gid || r.gid === F.gid) && (!F.zone || r.zone === F.zone))));
+      parts.push(playersPanel(RAIDS.filter(r => (!F.gid || r.gids.includes(F.gid)) && (!F.zone || r.zone === F.zone))));
     } else parts.push(nightsPanel(rows));
-    parts.push(el("div", {class: "foot"}, full ? el("span", {class: "small"}, "That's every recorded night.")
+    parts.push(el("div", {class: "foot"}, full ? el("span", {class: "small"}, "That's every recorded run.")
       : el("button", {disabled: loading, onclick: loadMore}, loading ? "Loading…" : `Load ${PAGE} older`)));
   }
   $("#app").replaceChildren(...parts);
@@ -452,12 +507,13 @@ function bossesSection(r) {
   return sec;
 }
 
+const shortG = (r, g) => gidNames(r)[r.gids.indexOf(g)] || gidName(g);
 function attendanceSection(r) {
   const sec = el("section", {class: "panel"}, el("h2", {}, "Attendance"));
   const all = r.attendees, fullN = all.filter(a => a.of && a.seen >= a.of).length, any = all.filter(a => a.seen > 0).length;
   sec.append(el("div", {class: "consnote"}, `${all.length} character${all.length === 1 ? "" : "s"} · ${fullN} there the whole time · ${any - fullN} part of it`
     + (r.snapshots ? ` · ${r.snapshots} attendance snapshots` : "")));
-  for (const a of all) sec.append(el("div", {class: "arow"}, nameLink(a.name, a.key, a.cls), el("span", {class: "small cl"}, a.cls === "Unknown" ? "" : a.cls),
+  for (const a of all) sec.append(el("div", {class: "arow"}, a.g && merged(r) ? el("span", {class: "nmw"}, nameLink(a.name, a.key, a.cls), el("span", {class: "tag grp", title: gidName(a.g)}, shortG(r, a.g))) : nameLink(a.name, a.key, a.cls), el("span", {class: "small cl"}, a.cls === "Unknown" ? "" : a.cls),
     el("span", {class: a.seen <= 0 ? "mute" : a.of && a.seen >= a.of ? "ok" : "warn"}, `seen ${a.seen} of ${a.of}`)));
   if (!all.length) sec.append(el("div", {class: "pad"}, "No attendance recorded."));
   return sec;
@@ -469,26 +525,43 @@ function answerTag(a) {
   if (isOther(a)) return el("span", {class: "tag de"}, a.reason);
   const kids = [];
   if (a.response) kids.push(el("span", {class: "tag " + (a.rcode === 1 ? "need" : "off")}, a.response));
+  else kids.push(el("span", {class: "mute"}, "no answer"));
   if (a.reason) kids.push(" ", a.reason);
-  if (!a.given) kids.push(" ", el("span", {class: "tag wait", title: "Not handed over yet (or not confirmed)"}, "pending"));
+  if (!a.given) kids.push(" ", el("span", {class: "tag wait", title: "Not marked as handed over (it may still have been traded)"}, "not confirmed"));
   return kids;
 }
 
 function lootSection(r) {
-  const sec = el("section", {class: "panel"}, el("h2", {}, "Loot that night"));
-  const list = LOOT[r.id];
-  const cls = Object.create(null);
-  for (const a of r.attendees) cls[fold(a.name)] = a.cls;
-  if (list === undefined || list === "loading") sec.append(el("div", {class: "pad"}, "Loading…"));
-  else if (!list) sec.append(el("div", {class: "pad"}, "Could not load loot for this night."));
-  else if (!list.length) sec.append(el("div", {class: "pad"}, "No loot awards recorded for this night."));
-  else for (const a of list) {
-    const t = new Date(a.t * 1000), it = a.itemID, nm = ITEM_NAMES[it];
-    sec.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: t.toLocaleString()}, el("span", {class: "t"}, hhmm(a.t)),
-      el("span", {class: "item"}, it ? el("a", {href: ITEM_URL(it), target: "_blank", rel: "noopener noreferrer",
-        style: nm && QUALITY[nm.q] ? `color:${QUALITY[nm.q]}` : "color:#8fb8ff"}, itemName(it)) : itemName(0)),
-      el("span", {class: "win", style: `color:var(--${cls[fold(a.winner)] || "Unknown"})`}, a.winner),
-      el("span", {class: "ans"}, answerTag(a)), el("span", {class: "boss"}, a.boss || a.instance, r.gid === "nogroup" && (a.group || a.gid !== "nogroup") ? el("span", {class: "small", style: "margin-left:6px"}, a.group || "Former group") : null)));
+  const sec = el("section", {class: "panel"}, el("h2", {}, r.awards ? "Loot from this run" : "Loot that night"));
+  const res = LOOT[r.id];
+  const cls = Object.create(null), grp = Object.create(null);
+  for (const a of r.attendees) { cls[fold(a.name)] = a.cls; grp[fold(a.name)] = a.g; }
+  const wg = a => a.wgid || grp[fold(a.winner)] || r.gid;
+  if (res === undefined || res === "loading") sec.append(el("div", {class: "pad"}, "Loading…"));
+  else if (!res) sec.append(el("div", {class: "pad"}, r.awards ? "Could not load loot for this run." : "Could not load loot for this night."));
+  else {
+    if (CHIP.id !== r.id) CHIP = {id: r.id, gid: ""};
+    if (merged(r) && res.list.length) {
+      const gs = [...r.gids]; for (const a of res.list) if (!gs.includes(wg(a))) gs.push(wg(a));
+      const chip = (g, t) => el("button", {class: "chip" + (CHIP.gid === g ? " sel" : ""), onclick: () => { CHIP.gid = g; render(); }}, t);
+      sec.append(el("div", {class: "lchips"}, chip("", `All ${res.list.length}`),
+        gs.map(g => chip(g, `${shortG(r, g)} ${res.list.filter(a => wg(a) === g).length}`))));
+    }
+    const list = merged(r) && CHIP.gid ? res.list.filter(a => wg(a) === CHIP.gid) : res.list;
+    if (!list.length) sec.append(el("div", {class: "pad"}, res.list.length ? "No awards for this group." : r.awards ? "No loot awards recorded for this run." : "No loot awards recorded for this night."));
+    for (const a of list) {
+      const t = new Date(a.t * 1000), it = a.itemID, nm = ITEM_NAMES[it];
+      sec.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: t.toLocaleString()}, el("span", {class: "t"}, hhmm(a.t)),
+        el("span", {class: "item"}, it ? el("a", {href: ITEM_URL(it), target: "_blank", rel: "noopener noreferrer",
+          style: nm && QUALITY[nm.q] ? `color:${QUALITY[nm.q]}` : "color:#8fb8ff"}, itemName(it)) : itemName(0)),
+        el("span", {class: "win", style: `color:var(--${cls[fold(a.winner)] || "Unknown"})`}, a.winner),
+        el("span", {class: "ans"}, answerTag(a)),
+        el("span", {class: "boss"}, a.boss || a.instance,
+          merged(r) ? el("span", {class: "tag grp", style: "margin-left:6px"}, shortG(r, wg(a))) : null,
+          !r.awards && r.gid === "nogroup" && (a.group || a.gid !== "nogroup") ? el("span", {class: "small", style: "margin-left:6px"}, a.group || "Former group") : null)));
+    }
+    if (res.missing) sec.append(el("div", {class: "consnote"}, `${res.missing} award${res.missing === 1 ? "" : "s"} of this run ${res.missing === 1 ? "isn't" : "aren't"} online yet.`));
+    if (res.failed) sec.append(el("div", {class: "consnote"}, `${res.failed} award${res.failed === 1 ? "" : "s"} could not be loaded.`));
   }
   sec.append(el("div", {class: "more"}, el("a", {href: "loot.html"}, "Full loot history →")));
   return sec;
@@ -521,16 +594,16 @@ function consSection(r) {
 
 function renderDetail(id) {
   $("#count").textContent = "";
-  const back = el("div", {}, el("button", {onclick: () => { if (fromList) history.back(); else location.hash = ""; }}, "← All raid nights"), el("div", {style: "height:12px"}));
+  const back = el("div", {}, el("button", {onclick: () => { if (fromList) history.back(); else location.hash = ""; }}, "← All raid runs"), el("div", {style: "height:12px"}));
   const r = ID_RE.test(id) && (RAIDS.find(x => x.id === id) || EXTRA[id]);
   if (!r) {
     const wait = !loaded || loading || TRIED[id] === 1;
-    $("#app").replaceChildren(back, el("div", {class: "msg"}, wait ? "Loading…" : "That raid night wasn't found."));
+    $("#app").replaceChildren(back, el("div", {class: "msg"}, wait ? "Loading…" : "That raid run wasn't found."));
     return;
   }
   const when = [r.start && hhmm(r.start), r.end && hhmm(r.end)].filter(Boolean).join(" – ");
   const dur = r.start && r.end > r.start ? durText(r.end - r.start) : "";
-  const parts = [back, el("section", {class: "panel who"}, el("b", {}, dayText(r.date, true)), el("span", {}, groupName(r)),
+  const parts = [back, el("section", {class: "panel who"}, el("b", {}, dayText(r.date, true)), el("span", {}, merged(r) ? el("span", {class: "tag grp", style: "margin-right:6px"}, "merged") : null, groupName(r)),
     r.zone ? el("span", {}, r.zone) : null, when ? el("span", {class: "small"}, when + (dur ? ` · ${dur}` : "")) : null,
     el("span", {class: "spacer"}),
     r.wcl ? el("a", {class: "btn", href: r.wcl, target: "_blank", rel: "noopener noreferrer"}, "Warcraft Logs") : null),
@@ -551,13 +624,14 @@ loadRoster().then(() => { if (!preview) render(); });
 loadMore();
 
 // local testing with sample data (no Firestore):
-//   raidsPreview({raids: [<raid docs, each with id>], loot: [<loot docs>], consumes: [<consumes docs, each with id>], roster: <rosters/main doc>})
-window.raidsPreview = ({raids = [], loot = [], consumes = [], roster = null} = {}) => {
+//   raidsPreview({raids: [<raid docs, each with id>], loot: [<loot docs>], consumes: [<consumes docs, each with id>], roster: <rosters/main doc>, lootFail: [<loot ids whose fetch fails>]})
+window.raidsPreview = ({raids = [], loot = [], consumes = [], roster = null, lootFail = []} = {}) => {
   preview = true;
   if (roster) setRoster(roster);
   RAIDS = []; EXTRA = Object.create(null); LOOT = Object.create(null); CONS = Object.create(null); PCONS = Object.create(null);
   ITEM_NAMES = Object.create(null);
-  PLOOT = loot.map((d, i) => cleanAward(d.id || "p" + i, d)).filter(Boolean);
+  PRAW = loot.map((d, i) => Object.assign({}, d, {id: d.id || "p" + i})); PFAIL = new Set(lootFail); CHIP = {id: "", gid: ""};
+  PLOOT = PRAW.map(d => cleanAward(d.id, d)).filter(Boolean);
   for (const c of consumes) if (c && typeof c.id === "string") PCONS[c.id] = c;
   addRaids(raids.map(d => cleanRaid(d.id, d)));
   full = true; err = ""; loading = false; loaded = true;
