@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hysteria · Raid history</title>
+<link rel="stylesheet" href="nav.css?v=3">
+<script src="nav.js?v=5" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2b303b; --text:#e6e6e6; --muted:#8b93a3;
+  --gold:#e8c46a; --danger:#e5605b; --ok:#5fbf77; --warn:#ffb35c; --accent:#6aa6ff;
+  --Warrior:#C69B6D; --Warlock:#8788EE; --Mage:#3FC7EB; --Priest:#FFFFFF; --Druid:#FF7C0A;
+  --Shaman:#0070DD; --Paladin:#F48CBA; --Rogue:#FFF468; --Hunter:#AAD372; --Unknown:#a3a9b5;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button,.btn{cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button:hover,.btn:hover{border-color:#4a5262}
+button:disabled{opacity:.5;cursor:default}
+button.on{border-color:var(--gold);color:var(--gold)}
+.btn{display:inline-block;color:var(--text);text-decoration:none}
+input,select{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+a{color:#8fb8ff}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
+h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
+h2{font-family:Cinzel,serif;font-size:15px;margin:0;padding:10px 14px 6px;color:var(--gold)}
+.spacer{flex:1}
+.small{font-size:12px;color:var(--muted)}
+main{max-width:1040px;margin:0 auto;padding:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:12px;overflow:hidden}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px}
+.filters input{flex:1;min-width:180px}
+.filters select{flex:0 1 auto;max-width:100%}
+.seg{display:flex;gap:4px}
+.row{display:grid;grid-template-columns:140px minmax(0,1.2fr) minmax(0,1.4fr) 84px 90px 34px;gap:10px;align-items:baseline;padding:7px 14px;border-top:1px solid #20242d;cursor:pointer}
+.row.hd{cursor:default;color:var(--muted);font-size:12px;border-top:none}
+.row:not(.hd):hover{background:var(--panel2)}
+.row .dt{font-weight:600;font-variant-numeric:tabular-nums}
+.row .grp,.row .zn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .zn,.row .bs,.row .at{color:var(--muted)}
+.row .bs,.row .at{font-variant-numeric:tabular-nums}
+.row .wl{text-align:center}
+.prow{display:grid;grid-template-columns:minmax(0,2fr) 90px 70px 150px;gap:10px;align-items:baseline;padding:6px 14px;border-top:1px solid #20242d}
+.prow.hd{color:var(--muted);font-size:12px;border-top:none}
+.prow .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow .num,.prow .ls{font-variant-numeric:tabular-nums;color:var(--muted)}
+.prow button.sort{background:none;border:none;padding:0;color:inherit;font-size:12px;text-align:left}
+.prow button.sort.on{color:var(--gold)}
+a.nm{text-decoration:none}
+a.nm:hover{text-decoration:underline}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.mute{color:var(--muted)}
+.who{padding:10px 14px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.who b{font-family:Cinzel,serif;font-size:20px}
+.brow{display:grid;grid-template-columns:minmax(0,1fr) 60px minmax(0,auto);gap:10px;align-items:baseline;padding:5px 14px;border-top:1px solid #20242d}
+.brow .t{color:var(--muted);font-variant-numeric:tabular-nums}
+.brow .r{text-align:right}
+.arow{display:grid;grid-template-columns:minmax(0,2fr) 90px minmax(0,1fr);gap:10px;align-items:baseline;padding:4px 14px;border-top:1px solid #20242d}
+.arow .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.e{display:grid;grid-template-columns:52px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr);gap:10px;align-items:baseline;padding:5px 14px;border-top:1px solid #20242d}
+.e .t{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.e .item{overflow-wrap:anywhere}
+.e .item a{text-decoration:none}
+.e .item a:hover{text-decoration:underline}
+.e .win{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.e .ans,.e .boss{color:var(--muted);overflow-wrap:anywhere}
+.e.other .item a,.e.other .win{opacity:.6}
+.tag{font-size:11px;padding:0 6px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;display:inline-block}
+.tag.need{color:var(--ok);border-color:#2f6b40}.tag.off{color:var(--accent);border-color:#3d5687}
+.tag.de{color:#d29bff;border-color:#5a3d7a}.tag.wait{color:var(--warn);border-color:#6b4a23}
+.night{padding:8px 14px 10px;border-top:1px solid #20242d}
+.night .nh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px}
+.night .nh b{font-weight:600}
+.ng{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;padding:2px 0;align-items:baseline}
+.ng .gl{color:var(--muted);font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
+.chip{font-size:12px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--text);overflow-wrap:anywhere}
+.chip.ok{color:var(--ok);border-color:#2f5a3b}.chip.warn{color:var(--warn);border-color:#6b4a23}.chip.mute{color:var(--muted)}
+.chip .wk{color:var(--warn);margin-left:4px}
+.pad{padding:6px 14px 12px;color:var(--muted)}
+.consnote{padding:0 14px 6px;font-size:12px;color:var(--muted)}
+.more{padding:8px 14px 12px;border-top:1px solid #20242d}
+.foot{display:flex;gap:10px;align-items:center;justify-content:center;padding:12px}
+.msg{max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
+.banner{padding:10px 14px;border-radius:8px;margin-bottom:12px;border:1px solid;background:#2b1e1e;border-color:#6b2f2f;color:#ffd0cc}
+@media (max-width:760px){
+  .row{grid-template-columns:minmax(0,1fr) auto auto 28px;row-gap:2px}
+  .row.hd{display:none}
+  .row .grp,.row .zn{grid-column:1/-1}
+  .row .dt{grid-column:1;grid-row:1}.row .bs{grid-column:2;grid-row:1}.row .at{grid-column:3;grid-row:1}.row .wl{grid-column:4;grid-row:1}
+  .prow{grid-template-columns:minmax(0,1fr) 64px 56px;row-gap:2px}
+  .prow .ls{grid-column:1/-1}
+  .prow.hd .ls{display:none}
+  .arow{grid-template-columns:minmax(0,1fr) auto}.arow .cl{display:none}
+  .e{grid-template-columns:72px minmax(0,1fr) minmax(0,1fr)}.e .item{grid-column:2/-1}
+  .e .win{grid-column:2}.e .ans{grid-column:3}.e .boss{grid-column:2/-1}
+  .night{padding:8px 10px 10px}.ng{grid-template-columns:minmax(0,1fr);gap:2px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Hysteria · Raid history</h1>
+  <span class="small" id="count"></span>
+  <span class="spacer"></span>
+</header>
+<main id="app"><div class="msg">Loading…</div></main>
+
+<script type="module">
+// Public, view-only raid nights. An officer's Hysteria Helper uploads one document per raid group per night to
+// Firestore raids/{gid}_{YYYYMMDD}: zone, times, boss encounters and who was in the raid (snapshots seen / total).
+// Loot (loot, by time) and consumables (consumes/{charKey}_{YYYYMMDD}) are joined on the detail page.
+// cleanRaid() is the one place that knows the document shape; nightOf() is the one place that knows what a "night" is.
+import { firebaseConfig } from "./firebase-config.js";
+import { WEAKER } from "./armory-data.js?v=3";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, query, orderBy, limit, startAfter, where, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "value") n.value = v;
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+};
+
+const PAGE = 60, CONS_CAP = 45, CONS_PAR = 6;
+const CLASSES = new Set(["WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID"]);
+const WCL_RE = /^https:\/\/(forever|www|classic|fresh|vanilla)\.warcraftlogs\.com\/reports\/[A-Za-z0-9]{8,32}$/;
+const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
+const ITEM_URL = id => `https://www.wowhead.com/classic/item=${id}`;
+const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
+const OTHER_REASONS = new Set(["disenchant", "bank"]);
+
+let db = null, preview = false, RAIDS = [], lastDoc = null, full = false, err = "", loading = false, loaded = false, warned = false;
+let GROUPS = Object.create(null); // gid -> name (rosters/main)
+let EXTRA = Object.create(null); // nights opened by link but not reached by paging yet: detail only
+let LOOT = Object.create(null), CONS = Object.create(null); // raid id -> "loading" | data | null (failed)
+let ITEM_NAMES = Object.create(null), PLOOT = [], PCONS = Object.create(null), fromList = false;
+const F = {exact: false, gid: "", zone: "", q: "", view: "nights", sort: "pct", dir: -1};
+
+const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const pad2 = v => String(v).padStart(2, "0");
+const clsName = c => CLASSES.has(String(c).toUpperCase()) ? String(c)[0].toUpperCase() + String(c).slice(1).toLowerCase() : "Unknown";
+// same encoding as the uploading helper: UTF-8 bytes, A-Z lower-cased, space -> _, [a-z0-9_] kept, any other byte as 2 hex digits
+const charKey = name => {
+  let o = "";
+  for (let b of new TextEncoder().encode(name)) {
+    if (b >= 65 && b <= 90) b += 32;
+    o += b === 32 ? "_" : (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b === 95 ? String.fromCharCode(b) : b.toString(16).padStart(2, "0");
+  }
+  return o;
+};
+const int = (v, max = 1e6) => Number.isFinite(Number(v)) && v !== null && v !== "" ? Math.min(max, Math.max(0, Math.floor(Number(v)))) : 0;
+const has = v => v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v));
+const str = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
+const stamp = v => { const t = int(v, 4e9); return t > 1e9 ? t : 0; };
+
+// "YYYY-MM-DD" -> local Date, or null when it is not a real calendar day
+const parseDay = s => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || "");
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return d.getFullYear() === +m[1] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3] ? d : null;
+};
+const dayText = (s, wd) => { const d = parseDay(s); return d ? d.toLocaleDateString(undefined, {weekday: wd ? "long" : "short", year: "numeric", month: "short", day: "numeric"}) : s; };
+const hhmm = t => new Date(t * 1000).toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"});
+const durText = s => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${pad2(m % 60)}m` : `${m}m`; };
+
+// a raid night's date is the calendar date (local time) of the time minus 6 hours
+const NIGHT_SHIFT = 6 * 3600;
+const nightOf = t => { const d = new Date((t - NIGHT_SHIFT) * 1000); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+
+// One raid night as the page uses it, or null when the document isn't usable. The only place that reads raid fields.
+function cleanRaid(id, d) {
+  if (!d || typeof d !== "object" || typeof id !== "string" || !ID_RE.test(id)) return null;
+  const date = str(d.date, 10);
+  if (!parseDay(date)) return null;
+  const snapshots = int(d.snapshots, 9999);
+  const attendees = [], seen = new Set();
+  const src = Array.isArray(d.attendees) ? d.attendees.map(a => [a && a.name, a])
+    : d.attendees && typeof d.attendees === "object" ? Object.entries(d.attendees) : [];
+  for (const [n, a] of src.slice(0, 200)) {
+    const name = str(n, 48).trim(), key = charKey(name);
+    if (!name || seen.has(key) || !a || typeof a !== "object") continue;
+    seen.add(key);
+    const of = has(a.of) ? int(a.of, 9999) : snapshots;
+    attendees.push({name, key, cls: clsName(a.class), of, seen: has(a.seen) ? Math.min(int(a.seen, 9999), of || 9999) : of});
+  }
+  attendees.sort((x, y) => x.name.localeCompare(y.name));
+  const bosses = (Array.isArray(d.bosses) ? d.bosses : []).filter(b => b && typeof b.name === "string" && b.name).slice(0, 60)
+    .map(b => ({name: b.name.slice(0, 60), at: stamp(b.at), kills: int(b.kills, 9999), wipes: int(b.wipes, 9999)}))
+    .sort((x, y) => x.at - y.at);
+  const wcl = typeof d.wcl === "string" && /^\S{1,200}$/.test(d.wcl) && WCL_RE.test(d.wcl) ? d.wcl : "";
+  const gid = str(d.gid, 40) || "nogroup";
+  return {id, date, gid, group: str(d.group, 40), zone: str(d.zone, 60), start: stamp(d.start), end: stamp(d.end),
+    bosses, attendees, snapshots, wcl, rev: int(d.rev, 1e9)};
+}
+
+// one loot award (see loot.html); null when unusable
+function cleanAward(id, d) {
+  if (!d || typeof d.t !== "number" || !Number.isFinite(d.t) || typeof d.winner !== "string" || !d.winner || d.void === true) return null;
+  const iid = Number.isInteger(d.itemID) && d.itemID > 0 ? d.itemID : Number((/^item:(\d+)/.exec(str(d.item, 200)) || [])[1]) || 0;
+  if (iid && typeof d.name === "string" && d.name.trim())
+    ITEM_NAMES[iid] = {n: d.name.trim().slice(0, 100), q: Number.isInteger(d.q) && d.q >= 0 && d.q <= 7 ? d.q : null};
+  return {id, t: d.t, gid: str(d.gid, 40) || "nogroup", group: str(d.group, 40), itemID: iid, winner: d.winner.slice(0, 40), boss: str(d.boss, 60), instance: str(d.instance, 60),
+    response: str(d.response, 16), rcode: Number.isInteger(d.rcode) ? d.rcode : 0, reason: str(d.reason, 40), given: Number.isInteger(d.given) ? d.given : 0};
+}
+
+// one character's consumables of one night (see armory.html); null when unusable
+function cleanNight(id, d) {
+  const m = /^(.+)_(\d{8})$/.exec(id);
+  if (!m || !d || typeof d.date !== "string" || !parseDay(d.date)) return null;
+  const map = o => o && typeof o === "object" ? Object.entries(o).filter(([k]) => k).slice(0, 40)
+    .map(([k, v]) => [k.slice(0, 40), int(v, 9999)]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])) : [];
+  return {key: m[1], pulls: int(d.pulls, 9999), buffs: map(d.buffs), weapon: map(d.weapon), used: map(d.used)};
+}
+
+const groupName = r => r.group || GROUPS[r.gid] || (r.gid === "nogroup" ? "No group" : "Former group");
+const setRoster = d => {
+  GROUPS = Object.create(null);
+  for (const g of (d && d.state && d.state.groups) || []) if (g && g.id) GROUPS[String(g.id)] = String(g.name || "Group").slice(0, 40);
+};
+const warn = e => { if (!warned) { warned = true; console.warn("raids:", e && e.code || "", e && e.message || e); } };
+
+const byDate = (a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
+function addRaids(list) {
+  const have = new Set(RAIDS.map(r => r.id));
+  for (const r of list) if (r && !have.has(r.id)) { RAIDS.push(r); have.add(r.id); }
+  RAIDS.sort(byDate);
+}
+
+async function loadMore() {
+  if (loading || full) return;
+  loading = true; render();
+  try {
+    const q = lastDoc ? query(collection(db, "raids"), orderBy("date", "desc"), startAfter(lastDoc), limit(PAGE))
+                      : query(collection(db, "raids"), orderBy("date", "desc"), limit(PAGE));
+    const snap = await getDocs(q);
+    if (preview) return;
+    addRaids(snap.docs.map(d => cleanRaid(d.id, d.data())));
+    if (snap.docs.length) lastDoc = snap.docs[snap.docs.length - 1];
+    full = snap.size < PAGE; err = "";
+  } catch (e) {
+    if (preview) return;
+    warn(e);
+    full = true;
+    err = e.code === "permission-denied" ? "" : "Could not load: " + e.message;
+  }
+  loading = false; loaded = true; route();
+}
+
+async function loadOne(id) {
+  try {
+    const s = await getDoc(doc(db, "raids", id));
+    if (preview) return;
+    if (s.exists()) { const r = cleanRaid(s.id, s.data()); if (r && !RAIDS.some(x => x.id === r.id)) EXTRA[r.id] = r; }
+  } catch (e) { warn(e); }
+}
+
+async function loadRoster() {
+  try {
+    const s = await getDoc(doc(db, "rosters", "main"));
+    if (!preview && s.exists()) setRoster(s.data());
+  } catch (e) { warn(e); }
+}
+
+// awards of one night: queried by time (single field `t`, no composite index needed); the raid's own times, else the night rule
+function nightBounds(date) {
+  const d = parseDay(date);
+  return [new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000 - 6 * 3600,
+    new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() / 1000 + 18 * 3600];
+}
+const LOOT_PAD = 3 * 3600;
+const lootRange = r => r.start && r.end > r.start ? [r.start - LOOT_PAD, r.end + LOOT_PAD] : nightBounds(r.date);
+const inNight = (r, t) => r.start && r.end > r.start ? t >= r.start - LOOT_PAD && t <= r.end + LOOT_PAD : nightOf(t) === r.date;
+async function loadLoot(r) {
+  if (r.id in LOOT) return;
+  LOOT[r.id] = "loading";
+  let awards = null;
+  if (preview) awards = PLOOT;
+  else {
+    const [lo, hi] = lootRange(r);
+    try {
+      awards = (await getDocs(query(collection(db, "loot"), where("t", ">=", lo), where("t", "<=", hi), orderBy("t"), limit(600)))).docs
+        .map(d => cleanAward(d.id, d.data())).filter(Boolean);
+    } catch (e) { warn(e); }
+  }
+  // a "nogroup" night takes awards of any group, but only to players who attended it
+  const who = new Set(r.attendees.map(a => fold(a.name)));
+  LOOT[r.id] = awards && awards.filter(a => inNight(r, a.t) && (r.gid === "nogroup" ? who.has(fold(a.winner)) : a.gid === r.gid)).sort((x, y) => x.t - y.t);
+  if (selectedId() === r.id) render();
+}
+
+async function loadCons(r) {
+  if (r.id in CONS) return;
+  CONS[r.id] = "loading";
+  const todo = r.attendees.filter(a => a.seen > 0).sort((x, y) => y.seen - x.seen || x.name.localeCompare(y.name));
+  const capped = todo.length > CONS_CAP, rows = [];
+  const ymd = r.date.replace(/-/g, "");
+  let failed = 0, next = 0;
+  const batch = todo.slice(0, CONS_CAP);
+  const worker = async () => {
+    while (next < batch.length) {
+      const a = batch[next++], id = `${a.key}_${ymd}`;
+      try {
+        let data;
+        if (preview) data = PCONS[id];
+        else { const s = await getDoc(doc(db, "consumes", id)); data = s.exists() ? s.data() : null; }
+        const n = data && cleanNight(id, data);
+        if (n) rows.push({a, n});
+      } catch (e) { failed++; warn(e); }
+    }
+  };
+  await Promise.all(Array.from({length: Math.min(CONS_PAR, batch.length)}, worker));
+  rows.sort((x, y) => x.a.name.localeCompare(y.a.name));
+  CONS[r.id] = failed && !rows.length ? null : {rows, capped};
+  if (selectedId() === r.id) render();
+}
+
+// ---- routing
+const hashMatch = key => { const m = new RegExp("^#" + key + "=(.*)$").exec(location.hash); if (!m) return null; try { return decodeURIComponent(m[1]); } catch (e) { return ""; } };
+const selectedId = () => hashMatch("r");
+const open = id => { fromList = true; location.hash = "r=" + encodeURIComponent(id); scrollTo(0, 0); };
+
+function route() {
+  const p = hashMatch("p");
+  if (p !== lastP) { lastP = p; if (p !== null) { F.q = p.slice(0, 48); F.view = "nights"; F.exact = true; } }
+  const id = selectedId();
+  if (id !== null && !preview && ID_RE.test(id) && loaded && !RAIDS.some(r => r.id === id) && !(id in TRIED)) {
+    TRIED[id] = 1;
+    loadOne(id).then(() => { TRIED[id] = 2; render(); });
+  }
+  render();
+}
+const TRIED = Object.create(null);
+let lastP = null;
+
+// ---- list
+function filtered() {
+  const q = fold(F.q.trim());
+  return RAIDS.filter(r => (!F.gid || r.gid === F.gid) && (!F.zone || r.zone === F.zone)
+    && (!q || r.attendees.some(a => a.seen > 0 && (F.exact ? fold(a.name) === q : fold(a.name).includes(q)))));
+}
+
+function filterBar(showSearch) {
+  const groups = new Map();
+  for (const r of RAIDS) if (!groups.has(r.gid)) groups.set(r.gid, groupName(r));
+  const zones = [...new Set(RAIDS.map(r => r.zone).filter(Boolean))].sort((x, y) => x.localeCompare(y));
+  if (F.gid && !groups.has(F.gid)) F.gid = "";
+  if (F.zone && !zones.includes(F.zone)) F.zone = "";
+  const opt = (key, all, pairs) => el("select", {onchange: e => { F[key] = e.target.value; render(); }},
+    el("option", {value: ""}, all), pairs.map(([v, l]) => el("option", {value: v, selected: F[key] === v}, l)));
+  const search = el("input", {type: "search", id: "q", placeholder: showSearch ? "Player (shows the nights they attended)…" : "Find a player…", value: F.q, maxlength: 48,
+    oninput: e => { F.q = e.target.value; F.exact = false; const p = e.target.selectionStart; render(); const s = $("#q"); s.focus(); s.setSelectionRange(p, p); }});
+  const seg = (v, t) => el("button", {class: F.view === v ? "on" : "", onclick: () => { F.view = v; render(); }}, t);
+  return el("section", {class: "panel"}, el("div", {class: "filters"}, el("div", {class: "seg"}, seg("nights", "Nights"), seg("players", "Players")),
+    search, opt("gid", "All raid groups", [...groups].sort((x, y) => x[1].localeCompare(y[1]))),
+    opt("zone", "All zones", zones.map(z => [z, z]))));
+}
+
+function bossCount(r) { const n = r.bosses.filter(b => b.kills > 0).length; return `${n} boss${n === 1 ? "" : "es"}`; }
+const present = r => r.attendees.filter(a => a.seen > 0).length;
+
+function wclIcon(r) {
+  return r.wcl ? el("a", {href: r.wcl, target: "_blank", rel: "noopener noreferrer", title: "Warcraft Logs", onclick: e => e.stopPropagation()}, "WCL") : "";
+}
+
+function nightsPanel(rows) {
+  const list = el("section", {class: "panel"}, el("div", {class: "row hd"}, el("span", {}, "Date"), el("span", {}, "Raid group"), el("span", {}, "Zone"),
+    el("span", {}, "Bosses"), el("span", {}, "Attended"), el("span", {class: "wl"}, "Logs")));
+  for (const r of rows) list.append(el("div", {class: "row", tabindex: "0", role: "link", onclick: () => open(r.id),
+    onkeydown: e => { if (e.key === "Enter") open(r.id); }},
+    el("span", {class: "dt"}, dayText(r.date)), el("span", {class: "grp", title: groupName(r)}, groupName(r)),
+    el("span", {class: "zn", title: r.zone}, r.zone || "-"), el("span", {class: "bs"}, bossCount(r)),
+    el("span", {class: "at"}, `${present(r)} player${present(r) === 1 ? "" : "s"}`), el("span", {class: "wl"}, wclIcon(r))));
+  if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"}, "No raid night matches the filters."));
+  return list;
+}
+
+// per character over the given nights: nights attended / nights of the groups they attended
+function playerStats(nights) {
+  const total = Object.create(null), P = Object.create(null);
+  for (const n of nights) total[n.gid] = (total[n.gid] || 0) + 1;
+  for (const n of nights) for (const a of n.attendees) {
+    if (!a.seen) continue;
+    const p = P[a.key] || (P[a.key] = {key: a.key, name: a.name, cls: a.cls, nights: 0, gids: new Set(), last: ""});
+    p.nights++; p.gids.add(n.gid);
+    if (n.date > p.last) { p.last = n.date; p.name = a.name; p.cls = a.cls; }
+  }
+  return Object.values(P).map(p => { p.of = [...p.gids].reduce((s, g) => s + total[g], 0); p.pct = p.of ? Math.round(100 * p.nights / p.of) : 0; return p; });
+}
+
+function playersPanel(nights) {
+  const q = fold(F.q.trim());
+  const rows = playerStats(nights).filter(p => !q || (F.exact ? fold(p.name) === q : fold(p.name).includes(q)));
+  const cmp = {pct: (a, b) => a.pct - b.pct || a.nights - b.nights, name: (a, b) => a.name.localeCompare(b.name),
+    nights: (a, b) => a.nights - b.nights, last: (a, b) => a.last.localeCompare(b.last)}[F.sort];
+  rows.sort((a, b) => F.dir * cmp(a, b) || a.name.localeCompare(b.name));
+  const head = (k, t, cls) => el("span", {class: cls || ""}, el("button", {class: "sort" + (F.sort === k ? " on" : ""),
+    onclick: () => { F.dir = F.sort === k ? -F.dir : k === "name" ? 1 : -1; F.sort = k; render(); }}, t + (F.sort === k ? (F.dir < 0 ? " ▼" : " ▲") : "")));
+  const list = el("section", {class: "panel"},
+    el("div", {class: "pad", style: "padding-bottom:6px"}, `Covers only the ${nights.length} loaded night${nights.length === 1 ? "" : "s"}`
+      + (full ? "" : " (older nights are not loaded)") + ". Attended = in at least one attendance snapshot; the total counts the nights of the raid groups the player attended."),
+    el("div", {class: "prow hd"}, head("name", "Player"), head("nights", "Nights"), head("pct", "%"), head("last", "Last night", "ls")));
+  for (const p of rows) list.append(el("div", {class: "prow"},
+    el("a", {class: "nm", style: `color:var(--${p.cls})`, href: "armory.html#c=" + encodeURIComponent(p.key), title: p.name}, p.name),
+    el("span", {class: "num"}, `${p.nights} / ${p.of}`), el("span", {class: p.pct >= 80 ? "ok" : p.pct > 0 ? "warn" : "mute"}, `${p.pct}%`),
+    el("span", {class: "ls"}, dayText(p.last))));
+  if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"}, "No player matches."));
+  return list;
+}
+
+function renderList() {
+  const rows = filtered();
+  $("#count").textContent = RAIDS.length ? `${rows.length} of ${RAIDS.length} nights loaded${full ? "" : "+"}` : "";
+  const parts = [];
+  if (err) parts.push(el("div", {class: "banner"}, err));
+  if (!RAIDS.length) {
+    parts.push(el("div", {class: "msg"}, loading || !loaded ? "Loading…"
+      : "No raid nights recorded yet. Nights appear after an officer's addon takes attendance during a raid."));
+  } else {
+    parts.push(filterBar(true));
+    if (F.view === "players") {
+      parts.push(playersPanel(RAIDS.filter(r => (!F.gid || r.gid === F.gid) && (!F.zone || r.zone === F.zone))));
+    } else parts.push(nightsPanel(rows));
+    parts.push(el("div", {class: "foot"}, full ? el("span", {class: "small"}, "That's every recorded night.")
+      : el("button", {disabled: loading, onclick: loadMore}, loading ? "Loading…" : `Load ${PAGE} older`)));
+  }
+  $("#app").replaceChildren(...parts);
+}
+
+// ---- detail
+const nameLink = (name, key, cls) => el("a", {class: "nm", style: `color:var(--${cls})`, href: "armory.html#c=" + encodeURIComponent(key), title: name}, name);
+
+function bossesSection(r) {
+  const sec = el("section", {class: "panel"}, el("h2", {}, "Bosses"));
+  for (const b of r.bosses) sec.append(el("div", {class: "brow"}, el("span", {}, b.name), el("span", {class: "t"}, b.at ? hhmm(b.at) : ""),
+    el("span", {class: "r"}, b.kills ? el("span", {class: "ok"}, b.kills === 1 ? "1 kill" : `${b.kills} kills`) : "",
+      b.kills && b.wipes ? " · " : "", b.wipes ? el("span", {class: "warn"}, b.wipes === 1 ? "1 wipe" : `${b.wipes} wipes`) : "")));
+  if (!r.bosses.length) sec.append(el("div", {class: "pad"}, "No boss encounters recorded."));
+  return sec;
+}
+
+function attendanceSection(r) {
+  const sec = el("section", {class: "panel"}, el("h2", {}, "Attendance"));
+  const all = r.attendees, fullN = all.filter(a => a.of && a.seen >= a.of).length, any = all.filter(a => a.seen > 0).length;
+  sec.append(el("div", {class: "consnote"}, `${all.length} character${all.length === 1 ? "" : "s"} · ${fullN} there the whole time · ${any - fullN} part of it`
+    + (r.snapshots ? ` · ${r.snapshots} attendance snapshots` : "")));
+  for (const a of all) sec.append(el("div", {class: "arow"}, nameLink(a.name, a.key, a.cls), el("span", {class: "small cl"}, a.cls === "Unknown" ? "" : a.cls),
+    el("span", {class: a.seen <= 0 ? "mute" : a.of && a.seen >= a.of ? "ok" : "warn"}, `seen ${a.seen} of ${a.of}`)));
+  if (!all.length) sec.append(el("div", {class: "pad"}, "No attendance recorded."));
+  return sec;
+}
+
+const itemName = id => (ITEM_NAMES[id] && ITEM_NAMES[id].n) || (id ? `Item ${id}` : "Unknown item");
+const isOther = a => OTHER_REASONS.has(fold(a.reason));
+function answerTag(a) {
+  if (isOther(a)) return el("span", {class: "tag de"}, a.reason);
+  const kids = [];
+  if (a.response) kids.push(el("span", {class: "tag " + (a.rcode === 1 ? "need" : "off")}, a.response));
+  if (a.reason) kids.push(" ", a.reason);
+  if (!a.given) kids.push(" ", el("span", {class: "tag wait", title: "Not handed over yet (or not confirmed)"}, "pending"));
+  return kids;
+}
+
+function lootSection(r) {
+  const sec = el("section", {class: "panel"}, el("h2", {}, "Loot that night"));
+  const list = LOOT[r.id];
+  const cls = Object.create(null);
+  for (const a of r.attendees) cls[fold(a.name)] = a.cls;
+  if (list === undefined || list === "loading") sec.append(el("div", {class: "pad"}, "Loading…"));
+  else if (!list) sec.append(el("div", {class: "pad"}, "Could not load loot for this night."));
+  else if (!list.length) sec.append(el("div", {class: "pad"}, "No loot awards recorded for this night."));
+  else for (const a of list) {
+    const t = new Date(a.t * 1000), it = a.itemID, nm = ITEM_NAMES[it];
+    sec.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: t.toLocaleString()}, el("span", {class: "t"}, hhmm(a.t)),
+      el("span", {class: "item"}, it ? el("a", {href: ITEM_URL(it), target: "_blank", rel: "noopener noreferrer",
+        style: nm && QUALITY[nm.q] ? `color:${QUALITY[nm.q]}` : "color:#8fb8ff"}, itemName(it)) : itemName(0)),
+      el("span", {class: "win", style: `color:var(--${cls[fold(a.winner)] || "Unknown"})`}, a.winner),
+      el("span", {class: "ans"}, answerTag(a)), el("span", {class: "boss"}, a.boss || a.instance, r.gid === "nogroup" && (a.group || a.gid !== "nogroup") ? el("span", {class: "small", style: "margin-left:6px"}, a.group || "Former group") : null)));
+  }
+  sec.append(el("div", {class: "more"}, el("a", {href: "loot.html"}, "Full loot history →")));
+  return sec;
+}
+
+function chip(label, text, cls, better) {
+  return el("span", {class: "chip " + cls}, `${label} ${text}`, better ? el("span", {class: "wk"}, `weaker: use ${better}`) : null);
+}
+
+function consRow(a, n) {
+  const cover = list => list.map(([l, x]) => chip(l, `· ${Math.min(x, n.pulls)} of ${n.pulls} pulls`, !x ? "mute" : x >= n.pulls ? "ok" : "warn", WEAKER[l]));
+  const grp = (t, kids) => kids.length ? el("div", {class: "ng"}, el("span", {class: "gl"}, t), el("span", {class: "chips"}, kids)) : null;
+  return el("div", {class: "night"}, el("div", {class: "nh"}, nameLink(a.name, a.key, a.cls), el("span", {class: "small"}, `${n.pulls} pulls`)),
+    grp("Buffs", cover(n.buffs)), grp("Weapon", cover(n.weapon)), grp("Used", n.used.map(([l, x]) => chip(l, `×${x}`, "", WEAKER[l]))));
+}
+
+function consSection(r) {
+  const sec = el("section", {class: "panel"}, el("h2", {}, "Consumables that night"));
+  const c = CONS[r.id];
+  if (c === undefined || c === "loading") sec.append(el("div", {class: "pad"}, "Loading…"));
+  else if (!c) sec.append(el("div", {class: "pad"}, "Could not load the consumables."));
+  else {
+    sec.append(el("div", {class: "consnote"}, "From officers' combat logs - only players near the logging officer are seen."
+      + (c.capped ? ` Only the first ${CONS_CAP} attendees were checked.` : "")));
+    for (const x of c.rows) sec.append(consRow(x.a, x.n));
+    if (!c.rows.length) sec.append(el("div", {class: "pad"}, "No consumables recorded for this night."));
+  }
+  return sec;
+}
+
+function renderDetail(id) {
+  $("#count").textContent = "";
+  const back = el("div", {}, el("button", {onclick: () => { if (fromList) history.back(); else location.hash = ""; }}, "← All raid nights"), el("div", {style: "height:12px"}));
+  const r = ID_RE.test(id) && (RAIDS.find(x => x.id === id) || EXTRA[id]);
+  if (!r) {
+    const wait = !loaded || loading || TRIED[id] === 1;
+    $("#app").replaceChildren(back, el("div", {class: "msg"}, wait ? "Loading…" : "That raid night wasn't found."));
+    return;
+  }
+  const when = [r.start && hhmm(r.start), r.end && hhmm(r.end)].filter(Boolean).join(" – ");
+  const dur = r.start && r.end > r.start ? durText(r.end - r.start) : "";
+  const parts = [back, el("section", {class: "panel who"}, el("b", {}, dayText(r.date, true)), el("span", {}, groupName(r)),
+    r.zone ? el("span", {}, r.zone) : null, when ? el("span", {class: "small"}, when + (dur ? ` · ${dur}` : "")) : null,
+    el("span", {class: "spacer"}),
+    r.wcl ? el("a", {class: "btn", href: r.wcl, target: "_blank", rel: "noopener noreferrer"}, "Warcraft Logs") : null),
+    bossesSection(r), attendanceSection(r), lootSection(r), consSection(r),
+    el("section", {class: "panel"}, el("h2", {}, "Sign-ups"), el("div", {class: "pad"}, "Sign-up comparison appears here once raid events are published."))];
+  $("#app").replaceChildren(...parts);
+  loadLoot(r); loadCons(r);
+}
+
+function render() {
+  const id = selectedId();
+  if (id !== null) renderDetail(id); else renderList();
+}
+
+addEventListener("hashchange", route);
+db = getFirestore(initializeApp(firebaseConfig));
+loadRoster().then(() => { if (!preview) render(); });
+loadMore();
+
+// local testing with sample data (no Firestore):
+//   raidsPreview({raids: [<raid docs, each with id>], loot: [<loot docs>], consumes: [<consumes docs, each with id>], roster: <rosters/main doc>})
+window.raidsPreview = ({raids = [], loot = [], consumes = [], roster = null} = {}) => {
+  preview = true;
+  if (roster) setRoster(roster);
+  RAIDS = []; EXTRA = Object.create(null); LOOT = Object.create(null); CONS = Object.create(null); PCONS = Object.create(null);
+  ITEM_NAMES = Object.create(null);
+  PLOOT = loot.map((d, i) => cleanAward(d.id || "p" + i, d)).filter(Boolean);
+  for (const c of consumes) if (c && typeof c.id === "string") PCONS[c.id] = c;
+  addRaids(raids.map(d => cleanRaid(d.id, d)));
+  full = true; err = ""; loading = false; loaded = true;
+  route();
+};
+</script>
+</body>
+</html>

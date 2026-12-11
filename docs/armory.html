@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Hysteria · Armory</title>
 <link rel="stylesheet" href="nav.css?v=3">
-<script src="nav.js?v=4" defer></script>
+<script src="nav.js?v=5" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -400,6 +400,7 @@ function nightEl(n) {
 
 function consSection(c) {
   const sec = el("section", {class: "panel", id: "cons"}, el("h2", {}, "Consumables"));
+  sec.append(el("div", {class: "consnote"}, el("a", {href: "raids.html#p=" + encodeURIComponent(c.name)}, "Raid history →")));
   const nights = NIGHTS[c.id];
   if (nights === undefined) { sec.append(el("div", {class: "pad"}, "Loading…")); return sec; }
   if (!nights) { sec.append(el("div", {class: "pad"}, "Could not load raid consumables.")); return sec; }
