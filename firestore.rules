@@ -204,7 +204,7 @@ service cloud.firestore {
       return id.matches('loot_[a-z0-9_]{1,195}')
         && d.keys().hasOnly(['recordId', 'rev', 't', 'sid', 'group', 'gid', 'instance', 'boss', 'item', 'itemID',
              'winner', 'response', 'rcode', 'reason', 'owner', 'method', 'given', 'void', 'replaced',
-             'name', 'q', 'uploadedAt', 'uploaderUid'])
+             'name', 'q', 'wgid', 'uploadedAt', 'uploaderUid'])
         && d.recordId.matches('(?s).{1,120}')
         && (d.rev + itemID + rcode + q) is int
         && d.rev >= 1 && d.rev <= 1000
@@ -217,6 +217,8 @@ service cloud.firestore {
         && d.get('sid', '').matches('(?s).{0,80}')
         && d.get('group', '').matches('(?s).{0,24}')
         && d.get('gid', '').matches('(?s).{0,20}')
+        // the winner's group on the site (the session's gid is the master looter's group); absent or '' = unknown
+        && d.get('wgid', '').matches('(g[0-9]{1,6})?')
         && d.get('instance', '').matches('(?s).{0,60}')
         && d.get('boss', '').matches('(?s).{0,60}')
         && d.get('item', '').matches('(item:-?[0-9]{1,12}[0-9:-]{0,180})?')
@@ -412,28 +414,41 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Raid nights (public, view only): one document per raid group per raid night, for the raid history page, built by an
-    // officer's helper from the addon's attendance snapshots and the combat log (helper app: lib/raidnights.js). The id is
-    // <gid>_<YYYYMMDD> (gid as on the site, e.g. g1, or nogroup), the date being the night, so it joins with
-    // consumes/<char>_<YYYYMMDD> and with loot (gid, date). start and end (Unix seconds) are always there.
+    // Raid runs (public, view only): one document per raid run (one instance visit of one raid night), for the raid history
+    // page, built by an officer's helper from the addon's attendance snapshots and the combat log (helper app:
+    // lib/raidnights.js). The id is <gid>_<zk>_<YYYYMMDD>: gid = the lead group (as on the site, e.g. g1, or nogroup),
+    // zk = the zone as 1..16 lower-case letters and digits, the date being the night. gids lists every group in the run
+    // (1..4, the lead first; a merged 40-man has two); awards (optional) lists the run's loot document ids (at most 100).
+    // start and end (Unix seconds) are always there.
     // bosses: a list of at most 20 of { name, encounter, at, kills, wipes }; attendees: a map character name ->
     // { class, seen, of } of 1..80 names. The helper sends the whole document again with a higher `rev` when the night's data
-    // grows, so a stale or repeated upload is refused and the better document stays. Never deleted. Clean-up after a leaked
-    // officer key: revoke the key, then an admin deletes the documents with that uploaderUid.
+    // grows, so a stale or repeated upload is refused and the better document stays. Officers may delete: the helper deletes
+    // only the documents its newer plan replaced (an older id format, or another lead group), and the data is regenerable
+    // from the helper's state. Clean-up after a leaked officer key: revoke the key, then an admin deletes the documents with
+    // that uploaderUid.
     // wcl (a Warcraft Logs report) is optional and exactly a report link: no other host, no path, no query.
     // Rules stop after 1000 expressions, so there is no check per boss or per attendee: the two containers are checked for type
     // and size, and the attendee names are joined into one text and matched once (split on | gives as many parts as there are
     // names only if no name holds a |). The entries' own fields are written by the helper (officers only) and tested there.
+    // gids and awards are joined the same way and matched once, and split on | to catch an entry that holds a | (a value that is not a string makes the join fail).
     function raidsOk(id, d) {
       let day = d.date.replace('-', '').replace('-', '');
       return id.matches('[a-z0-9_]{1,40}_[0-9]{8}')
-        && d.keys().hasOnly(['date', 'gid', 'group', 'zone', 'start', 'end', 'bosses', 'attendees', 'snapshots', 'wcl',
-             'rev', 'uploadedAt', 'uploaderUid'])
-        && d.keys().hasAll(['date', 'gid', 'group', 'zone', 'start', 'end', 'bosses', 'attendees', 'snapshots', 'rev',
+        && d.keys().hasOnly(['date', 'gid', 'gids', 'zk', 'group', 'zone', 'start', 'end', 'bosses', 'attendees', 'snapshots',
+             'awards', 'wcl', 'rev', 'uploadedAt', 'uploaderUid'])
+        && d.keys().hasAll(['date', 'gid', 'gids', 'zk', 'group', 'zone', 'start', 'end', 'bosses', 'attendees', 'snapshots', 'rev',
              'uploadedAt', 'uploaderUid'])
         && d.date is string && d.date.matches('20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])')
         && d.gid is string && d.gid.matches('[a-z0-9_]{1,40}')
-        && id == d.gid + '_' + day
+        && d.zk is string && d.zk.matches('[a-z0-9]{1,16}')
+        && id == d.gid + '_' + d.zk + '_' + day
+        && d.gids is list && d.gids.size() >= 1 && d.gids.size() <= 4 && d.gids[0] == d.gid
+        && d.gids.join('|').matches('(g[0-9]{1,6}|nogroup)([|](g[0-9]{1,6}|nogroup))*')
+        && d.gids.join('|').split('[|]').size() == d.gids.size()
+        && (!('awards' in d) || (d.awards is list && d.awards.size() <= 100
+             && (d.awards.size() == 0
+                 || d.awards.join('|').matches('loot_[a-z0-9_]{1,195}([|]loot_[a-z0-9_]{1,195})*')
+                     && d.awards.join('|').split('[|]').size() == d.awards.size())))
         && d.group is string && d.group.matches('[^\\p{C}\\p{Zl}\\p{Zp}|]{0,60}')
         && d.zone is string && d.zone.matches('[^\\p{C}\\p{Zl}\\p{Zp}|]{0,60}')
         && validTime(d.start) && validTime(d.end) && d.end >= d.start
@@ -455,7 +470,7 @@ service cloud.firestore {
       allow create: if isOfficer() && raidsOk(id, request.resource.data);
       allow update: if isOfficer() && raidsOk(id, request.resource.data)
         && request.resource.data.rev > resource.data.rev;
-      allow delete: if false;
+      allow delete: if isOfficer();
     }
 
     // Loot log: what happened in the loot council (awards, winner changes, undo, hand-over, officer-set answers, session

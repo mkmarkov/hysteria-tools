@@ -336,6 +336,15 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
     T('loot maximal record, update', 'off1', 'update', 'loot', BID, full, A,
       [['loot', BID, { ...full, rev: 999 }]]);
   }
+  // wgid: the winner's group on the site
+  for (const [n, v] of [['g2', 'g2'], ['empty', ''], ['g123456', 'g123456']]) T('loot wgid ok: ' + n, 'off1', 'create', 'loot', LID, loot({ wgid: v }), A);
+  T('loot wgid absent', 'off1', 'create', 'loot', LID, l, A);
+  T('loot wgid update from absent to g2 with a higher rev', 'off1', 'update', 'loot', LID, loot({ rev: 2, wgid: 'g2' }), A, pre);
+  for (const [n, v] of [['x', 'x'], ['G2', 'G2'], ['g', 'g'], ['g1234567', 'g1234567'], ['nogroup', 'nogroup'], ['with a space', 'g2 '],
+    ['a number', 2], ['null', null], ['a list', ['g2']], ['a bool', true], ['g2 and a newline', 'g2\n']]) {
+    T('loot wgid ' + n, 'off1', 'create', 'loot', LID, loot({ wgid: v }), D);
+  }
+  T('loot wgid by a non-officer', 'other', 'create', 'loot', LID, loot({ wgid: 'g2', uploaderUid: UIDS.other }), D);
   T('loot delete by officer', 'off1', 'delete', 'loot', LID, null, D, pre);
   T('loot create by other user', 'other', 'create', 'loot', LID, loot({ uploaderUid: UIDS.other }), D);
   T('loot create by revoked key', 'revoked', 'create', 'loot', LID, loot({ uploaderUid: UIDS.revoked }), D);
@@ -528,7 +537,7 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
 {
   const DAY = new Date(now * 1000).toISOString().slice(0, 10);
   const D8 = DAY.replace(/-/g, '');
-  const RID = 'g1_' + D8;
+  const RID = 'g1_moltencore_' + D8;
   const NL = String.fromCharCode(10);
   const bosses = (n, len) => Array.from({ length: n }, (_, i) => ({ name: ('Boss ' + i).padEnd(len || 6, 'x'), encounter: 100 + i,
     at: now - 3000 + i, kills: 1, wipes: 0 }));
@@ -537,7 +546,7 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
     for (let i = 0; i < n; i++) m[('Pl' + String(i).padStart(2, '0')).padEnd(len || 6, 'x')] = { class: 'WARRIOR', seen: 2, of: 3 };
     return m;
   };
-  const raid = (over) => ({ date: DAY, gid: 'g1', group: 'Prime', zone: 'Molten Core', start: now - 7200, end: now - 60,
+  const raid = (over) => ({ date: DAY, gid: 'g1', gids: ['g1'], zk: 'moltencore', group: 'Prime', zone: 'Molten Core', start: now - 7200, end: now - 60,
     bosses: bosses(2), attendees: { Aldor: { class: 'PRIEST', seen: 2, of: 2 }, Bori: { class: '', seen: 1, of: 2 } },
     snapshots: 2, rev: 1, uploadedAt: now, uploaderUid: UIDS.off1, ...over });
   const r = raid();
@@ -546,7 +555,8 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   T('raids list by anyone', 'anon', 'list', 'raids', '', null, A, pre);
   T('raids create by officer', 'off1', 'create', 'raids', RID, r, A);
   T('raids create by officer 2', 'off2', 'create', 'raids', RID, raid({ uploaderUid: UIDS.off2 }), A);
-  T('raids create without a group (nogroup)', 'off1', 'create', 'raids', 'nogroup_' + D8, raid({ gid: 'nogroup', group: '' }), A);
+  T('raids create without a group (nogroup)', 'off1', 'create', 'raids', 'nogroup_moltencore_' + D8,
+    raid({ gid: 'nogroup', gids: ['nogroup'], group: '' }), A);
   T('raids create by upsert (PATCH without a precondition)', 'off1', 'upsert', 'raids', RID, r, A);
   T('raids created twice (second create, REST documentId)', 'off1', 'create', 'raids', RID, r, R, pre);
   T('raids update rev 2 (stored 1)', 'off2', 'update', 'raids', RID, raid({ rev: 2, snapshots: 3, uploaderUid: UIDS.off2 }), A, pre);
@@ -558,20 +568,68 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   T('raids update by another user', 'other', 'update', 'raids', RID, raid({ rev: 2, uploaderUid: UIDS.other }), D, pre);
   T('raids update by a revoked key', 'revoked', 'update', 'raids', RID, raid({ rev: 2, uploaderUid: UIDS.revoked }), D, pre);
   T('raids update by anonymous', 'anon', 'update', 'raids', RID, raid({ rev: 2 }), D, pre);
-  T('raids update changing the group id', 'off1', 'update', 'raids', RID, raid({ rev: 2, gid: 'g2' }), D, pre);
+  T('raids update changing the group id', 'off1', 'update', 'raids', RID, raid({ rev: 2, gid: 'g2', gids: ['g2'] }), D, pre);
   T('raids update changing the night', 'off1', 'update', 'raids', RID, raid({ rev: 2, date: '2026-01-02' }), D, pre);
-  T('raids delete by officer', 'off1', 'delete', 'raids', RID, null, D, pre);
+  T('raids delete by officer', 'off1', 'delete', 'raids', RID, null, A, pre);
+  T('raids delete by another officer', 'off2', 'delete', 'raids', RID, null, A, pre);
+  T('raids delete by another user', 'other', 'delete', 'raids', RID, null, D, pre);
+  T('raids delete by a revoked key', 'revoked', 'delete', 'raids', RID, null, D, pre);
   T('raids delete by anonymous', 'anon', 'delete', 'raids', RID, null, D, pre);
   T('raids create by other user', 'other', 'create', 'raids', RID, raid({ uploaderUid: UIDS.other }), D);
   T('raids create by revoked key', 'revoked', 'create', 'raids', RID, raid({ uploaderUid: UIDS.revoked }), D);
   T('raids create by anonymous', 'anon', 'create', 'raids', RID, r, D);
   T('raids create with the uploaderUid of another user', 'off1', 'create', 'raids', RID, raid({ uploaderUid: UIDS.off2 }), D);
-  for (const id of ['G1_' + D8, 'g1-x_' + D8, 'g1_' + D8.slice(1), 'g1_' + D8 + '0', 'g1' + D8, '_' + D8, 'g1_2020010a', 'a'.repeat(41) + '_' + D8]) {
+  for (const id of ['G1_moltencore_' + D8, 'g1-x_moltencore_' + D8, 'g1_moltencore_' + D8.slice(1), 'g1_moltencore_' + D8 + '0',
+    'g1moltencore_' + D8, '_moltencore_' + D8, 'g1_moltencore_2020010a', 'g1_' + D8, 'g1_moltencore' + D8, 'g1_MoltenCore_' + D8,
+    'g1_other_' + D8, 'g1__' + D8, 'a'.repeat(41) + '_moltencore_' + D8]) {
     T('raids bad id ' + id, 'off1', 'create', 'raids', id, r, D);
   }
-  T('raids id with a slash', 'off1', 'create', 'raids', 'g1/x_' + D8, r, R);
-  T('raids id of another group than gid', 'off1', 'create', 'raids', 'g2_' + D8, r, D);
-  T('raids id with another night than the date', 'off1', 'create', 'raids', 'g1_20200101', r, D);
+  T('raids id with a slash', 'off1', 'create', 'raids', 'g1/x_moltencore_' + D8, r, R);
+  T('raids id of another group than gid', 'off1', 'create', 'raids', 'g2_moltencore_' + D8, r, D);
+  T('raids id with another night than the date', 'off1', 'create', 'raids', 'g1_moltencore_20200101', r, D);
+  T('raids id of another zone than zk', 'off1', 'create', 'raids', 'g1_onyxiaslair_' + D8, r, D);
+  T('raids id in the old format <gid>_<date>', 'off1', 'create', 'raids', 'g1_' + D8, without(without(r, 'zk'), 'gids'), D);
+  T('raids two runs of one night with another zone', 'off1', 'create', 'raids', 'g1_onyxiaslair_' + D8, raid({ zk: 'onyxiaslair', zone: "Onyxia's Lair" }), A);
+  // runs: zk, gids, awards
+  const aw = (n, len) => Array.from({ length: n }, (_, i) => ('loot_a' + i + '_').padEnd(len || 12, 'x'));
+  for (const [n, v] of [['empty', ''], ['17 characters', 'z'.repeat(17)], ['upper case', 'MoltenCore'], ['with a space', 'molten core'],
+    ['with an underscore', 'molten_core'], ['with a dash', 'molten-core'], ['a number', 5], ['null', null], ['a list', ['moltencore']]]) {
+    T('raids zk ' + n, 'off1', 'create', 'raids', RID, raid({ zk: v }), D);
+  }
+  T('raids ok: zk of 1 character', 'off1', 'create', 'raids', 'g1_m_' + D8, raid({ zk: 'm' }), A);
+  T('raids ok: zk of 16 characters', 'off1', 'create', 'raids', 'g1_' + 'm'.repeat(16) + '_' + D8, raid({ zk: 'm'.repeat(16) }), A);
+  T('raids ok: zk with digits', 'off1', 'create', 'raids', 'g1_zone2_' + D8, raid({ zk: 'zone2' }), A);
+  T('raids zk 16 characters with the id of 17', 'off1', 'create', 'raids', 'g1_' + 'm'.repeat(17) + '_' + D8, raid({ zk: 'm'.repeat(17) }), D);
+  for (const [n, v] of [['empty', []], ['5 entries', ['g1', 'g2', 'g3', 'g4', 'g5']], ['lead not first', ['g2', 'g1']],
+    ['lead missing', ['g2']], ['a bad gid', ['g1', 'x']], ['upper case gid', ['g1', 'G2']], ['gid g without digits', ['g1', 'g']],
+    ['gid of 7 digits', ['g1', 'g1234567']], ['empty gid', ['g1', '']], ['a gid with |', ['g1', 'g2|g3']],
+    ['a number entry', ['g1', 2]], ['null entry', ['g1', null]], ['a map', { 0: 'g1' }], ['a string', 'g1'], ['null', null],
+    ['nogroup after a group', ['g1', 'nogroup2']]]) {
+    T('raids gids ' + n, 'off1', 'create', 'raids', RID, raid({ gids: v }), D);
+  }
+  for (const [n, v] of [['one', ['g1']], ['two', ['g1', 'g2']], ['four', ['g1', 'g2', 'g3', 'g4']], ['gid of 6 digits', ['g1', 'g123456']],
+    ['nogroup behind the lead', ['g1', 'nogroup']]]) {
+    T('raids ok: gids ' + n, 'off1', 'create', 'raids', RID, raid({ gids: v }), A);
+  }
+  T('raids ok: gids nogroup alone', 'off1', 'create', 'raids', 'nogroup_moltencore_' + D8, raid({ gid: 'nogroup', gids: ['nogroup'], group: '' }), A);
+  T('raids ok: merged run, group names joined', 'off1', 'create', 'raids', RID, raid({ gids: ['g1', 'g2'], group: 'Prime + Endgame' }), A);
+  T('raids gids[0] is not the gid (lead g1, list starts with g2)', 'off1', 'create', 'raids', RID, raid({ gids: ['g2', 'g1'] }), D);
+  T('raids update changing gids with a higher rev', 'off1', 'update', 'raids', RID, raid({ rev: 2, gids: ['g1', 'g2'] }), A, pre);
+  for (const [n, v] of [['one', ['loot_a_1']], ['empty', []], ['100 entries', aw(100)], ['100 entries of 200 characters', aw(100, 200)],
+    ['an id with digits and underscores', ['loot_aldor_1790000000_1']], ['two ids', ['loot_a_1', 'loot_b_2']]]) {
+    T('raids ok: awards ' + n, 'off1', 'create', 'raids', RID, raid({ awards: v }), A);
+  }
+  for (const [n, v] of [['101 entries', aw(101)], ['an id without the loot_ prefix', ['a_1']], ['an id of just loot_', ['loot_']],
+    ['an id with upper case', ['loot_Aldor_1']], ['an id with a dash', ['loot_a-b']], ['an id with a slash', ['loot_a/b']],
+    ['an id with |', ['loot_a|loot_b']], ['an id of 201 characters', ['loot_' + 'a'.repeat(196)]], ['an empty string entry', ['']],
+    ['a bad entry among good ones', ['loot_a_1', 'bad', 'loot_b_2']], ['a number entry', ['loot_a_1', 5]], ['null entry', ['loot_a_1', null]],
+    ['a map', { 0: 'loot_a_1' }], ['a string', 'loot_a_1'], ['null', null], ['a number', 3]]) {
+    T('raids awards ' + n, 'off1', 'create', 'raids', RID, raid({ awards: v }), D);
+  }
+  T('raids ok: awards left out', 'off1', 'create', 'raids', RID, r, A);
+  T('raids awards by a non-officer', 'other', 'create', 'raids', RID, raid({ awards: ['loot_a_1'], uploaderUid: UIDS.other }), D);
+  T('raids update rev 2 adding awards', 'off1', 'update', 'raids', RID, raid({ rev: 2, awards: ['loot_a_1'] }), A, pre);
+  T('raids update with the same rev adding awards', 'off1', 'update', 'raids', RID, raid({ rev: 1, awards: ['loot_a_1'] }), D, pre);
   for (const k of Object.keys(r)) T('raids missing ' + k, 'off1', 'create', 'raids', RID, without(r, k), D);
   T('raids with an extra field', 'off1', 'create', 'raids', RID, raid({ extra: 1 }), D);
   T('raids with an uploaded-by name', 'off1', 'create', 'raids', RID, raid({ by: 'Aldor' }), D);
@@ -628,10 +686,10 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   T('raids ok: rev 1000000, snapshots 300', 'off1', 'create', 'raids', RID, raid({ rev: 1000000, snapshots: 300 }), A);
   // the largest document: 80 attendees with 48-character names, 20 bosses with 60-character names, every text at its limit
   {
-    const big = (over) => raid({ gid: 'a'.repeat(40), group: 'g'.repeat(60), zone: 'z'.repeat(60), bosses: bosses(20, 60),
+    const big = (over) => raid({ gid: 'g123456', gids: ['g123456', 'g2', 'g3', 'nogroup'], zk: 'z'.repeat(16), awards: aw(100, 200), group: 'g'.repeat(60), zone: 'z'.repeat(60), bosses: bosses(20, 60),
       attendees: people(80, 48), snapshots: 300, start: 4000000000 - 9, end: 4000000000, rev: 1000000,
       wcl: base + 'a'.repeat(32), ...over });
-    const BID = 'a'.repeat(40) + '_' + D8;
+    const BID = 'g123456_' + 'z'.repeat(16) + '_' + D8;
     T('raids maximal document (80 attendees, 20 bosses, every text at its limit)', 'off1', 'create', 'raids', BID, big(), A);
     T('raids maximal document, update', 'off1', 'update', 'raids', BID, big(), A, [['raids', BID, big({ rev: 999999 })]]);
     T('raids maximal document with 81 attendees', 'off1', 'create', 'raids', BID, big({ attendees: people(81, 48) }), D);
