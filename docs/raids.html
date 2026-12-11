@@ -253,7 +253,7 @@ const setRoster = d => {
   GROUPS = Object.create(null); MEMBER = Object.create(null);
   for (const g of (d && d.state && d.state.groups) || []) if (g && g.id) {
     GROUPS[String(g.id)] = String(g.name || "Group").slice(0, 40);
-    for (const s of Array.isArray(g.slots) ? g.slots : []) { const k = fold(s && (s.char || s.old)); if (k && !(k in MEMBER)) MEMBER[k] = String(g.id); }
+    for (const s of Array.isArray(g.slots) ? g.slots : []) { const k = fold(s && (s.char || (typeof s.old === "string" ? s.old.trim().split(/[\s/]+/)[0] : ""))); if (k && !(k in MEMBER)) MEMBER[k] = String(g.id); }
   }
 };
 const warn = e => { if (!warned) { warned = true; console.warn("raids:", e && e.code || "", e && e.message || e); } };
@@ -469,7 +469,8 @@ function playersPanel(nights) {
       + (full ? "" : " (older runs are not loaded)") + ". Attended = in at least one attendance snapshot; the total counts the runs of the raid groups the player attended (a merged run counts for each of its groups)."),
     el("div", {class: "prow hd"}, head("name", "Player"), head("nights", "Runs"), head("pct", "%"), head("last", "Last run", "ls")));
   for (const p of rows) list.append(el("div", {class: "prow"},
-    el("a", {class: "nm", style: `color:var(--${p.cls})`, href: "armory.html#c=" + encodeURIComponent(p.key), title: p.name}, p.name),
+    el("span", {class: "nmw"}, el("a", {class: "nm", style: `color:var(--${p.cls})`, href: "armory.html#c=" + encodeURIComponent(p.key), title: p.name}, p.name),
+      el("a", {class: "small", style: "flex:none", href: "loot.html#m=" + encodeURIComponent(p.name), title: "Loot this character got"}, "loot")),
     el("span", {class: "num"}, `${p.nights} / ${p.of}`), el("span", {class: p.pct >= 80 ? "ok" : p.pct > 0 ? "warn" : "mute"}, `${p.pct}%`),
     el("span", {class: "ls"}, dayText(p.last))));
   if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"}, "No player matches."));
@@ -563,7 +564,8 @@ function lootSection(r) {
     if (res.missing) sec.append(el("div", {class: "consnote"}, `${res.missing} award${res.missing === 1 ? "" : "s"} of this run ${res.missing === 1 ? "isn't" : "aren't"} online yet.`));
     if (res.failed) sec.append(el("div", {class: "consnote"}, `${res.failed} award${res.failed === 1 ? "" : "s"} could not be loaded.`));
   }
-  sec.append(el("div", {class: "more"}, el("a", {href: "loot.html"}, "Full loot history →")));
+  sec.append(el("div", {class: "more"}, el("a", {href: "loot.html"}, "Full loot history →"),
+    r.gids.filter(g => GID_RE.test(g)).map(g => [" · ", el("a", {href: "loot.html#g=" + g}, `All loot for ${shortG(r, g)} →`)])));
   return sec;
 }
 

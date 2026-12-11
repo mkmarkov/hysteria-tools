@@ -55,8 +55,30 @@ main{max-width:1040px;margin:0 auto;padding:16px}
 .foot{display:flex;gap:10px;align-items:center;justify-content:center;padding:12px}
 .banner{padding:10px 14px;border-radius:8px;margin-bottom:12px;border:1px solid;background:#2b1e1e;border-color:#6b2f2f;color:#ffd0cc}
 .who{padding:10px 14px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+button.on{border-color:var(--gold);color:var(--gold)}
+.seg{display:flex;gap:4px}
+.chip{font-size:12px;padding:1px 8px;border-radius:10px}
+button.chip.sel{border-color:var(--gold);color:var(--gold)}
+.lchips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}
+.note{padding:10px 14px 6px;font-size:12px;color:var(--muted)}
+.sub{padding:9px 14px 5px;border-top:1px solid var(--line);font-family:Cinzel,serif;color:var(--gold);font-weight:700}
+.mh,.mr{display:grid;grid-template-columns:minmax(0,2fr) 80px 130px;gap:10px;align-items:baseline;padding:6px 14px;border-top:1px solid #20242d}
+.mh{color:var(--muted);font-size:12px;border-top:none}
+.mh button.sort{white-space:nowrap;background:none;border:none;padding:0;color:inherit;font-size:12px;text-align:left}
+.mh button.sort.on{color:var(--gold)}
+.mr{cursor:pointer}
+.mr:hover,.mr.open{background:var(--panel2)}
+.mr .nm{font-weight:600;display:flex;flex-wrap:wrap;gap:2px 6px;align-items:baseline;min-width:0}
+.mr .nt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mr .nm .tag{flex:none}
+.mr .num,.mr .ls{color:var(--muted);font-variant-numeric:tabular-nums}
+.mr.zero .nm{opacity:.55}
+.mdet{background:#14171d;padding:2px 0 6px;border-top:1px solid #20242d}
+.me{grid-template-columns:84px minmax(0,1.6fr) minmax(0,1.1fr) minmax(0,1fr);padding-left:28px}
 @media (max-width:760px){.e{grid-template-columns:46px minmax(0,1fr) minmax(0,1fr)}.e .item{grid-column:2/-1}
-  .e .win{grid-column:2}.e .ans{grid-column:3}.e .boss{grid-column:2/-1}}
+  .e .win{grid-column:2}.e .ans{grid-column:3}.e .boss{grid-column:2/-1}
+  .mh,.mr{grid-template-columns:minmax(0,1fr) 46px 92px;gap:6px;padding-left:10px;padding-right:10px}.mr .ls,.mh .ls{font-size:12px}
+  .me{grid-template-columns:62px minmax(0,1fr);padding-left:14px}.me .item,.me .ans,.me .boss{grid-column:2}}
 </style>
 </head>
 <body>
@@ -98,12 +120,17 @@ const OTHER_REASONS = new Set(["disenchant", "bank"]);
 // 1 = the first button). Where an item id links to. An award may carry the item's `name` and quality `q` (added
 // later, so older awards lack them): then the link shows the name in its quality colour, otherwise the item id.
 const ITEM_URL = id => `https://www.wowhead.com/classic/item=${id}`;
-const ITEM_NAMES = {}; // itemID -> {n, q}, learned from the loaded awards (also names a replaced item seen elsewhere)
+const ITEM_NAMES = Object.create(null); // itemID -> {n, q}, learned from the loaded awards (also names a replaced item seen elsewhere)
 const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
 
-let db = null, AWARDS = [], lastDoc = null, full = false, err = "", loading = false;
-let GROUPS = {}, CLASS = {}; // gid -> group name (rosters/main), lower-case name -> class (guild/roster)
-const F = {gid: "", boss: "", winner: "", q: "", other: false};
+let namesDone = false, db = null, AWARDS = [], lastDoc = null, full = false, err = "", loading = false;
+let GROUPS = Object.create(null), GLIST = [], MEMBERG = Object.create(null); // gid -> name, groups in roster order {id, name, slots}, folded name -> gid (rosters/main)
+let CLASS = Object.create(null), FAMILY = Object.create(null), FAMS = Object.create(null); // folded name -> class, -> main's folded name; main -> all folded names (guild/roster)
+// gid = winner's group; view: items | members; mem = member opened (by name); none = only members without loot
+const F = {gid: "", boss: "", winner: "", q: "", other: false, view: "items", sort: "count", dir: -1, none: false, mem: "", scroll: false};
+const CLASSES = new Set(["WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID"]);
+const GID_RE = /^(g[0-9]{1,6}|nogroup)$/;
+const normCls = c => { const u = String(c || "").toUpperCase(); return CLASSES.has(u) ? u[0] + u.slice(1).toLowerCase() : "Unknown"; };
 
 const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const toDate = t => new Date(t * 1000);
@@ -116,6 +143,10 @@ const itemLink = id => el("a", {href: ITEM_URL(id), target: "_blank", rel: "noop
 const groupName = a => (a.gid && GROUPS[a.gid]) || a.group || (a.gid ? "Former group" : "");
 const isOther = a => OTHER_REASONS.has(fold(a.reason));
 const clsOf = name => CLASS[fold(name)] || "Unknown";
+const famKey = n => FAMILY[fold(n)] || fold(n);
+// the winner's raid group: wgid when the award has one, else gid (older awards)
+const gidOf = a => a.wgid || a.gid || (a.group ? "group:" + a.group : "nogroup");
+const shortDay = d => d.toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"});
 
 // One award as the page uses it, or null when the document isn't usable.
 function clean(id, d) {
@@ -153,19 +184,70 @@ async function loadMore() {
 async function loadNames() {
   // group names and character classes are nice to have; the list works without them
   const [r, g] = await Promise.allSettled([getDoc(doc(db, "rosters", "main")), getDoc(doc(db, "guild", "roster"))]);
+  if (preview) return;
   if (r.status === "fulfilled" && r.value.exists()) setGroups(r.value.data());
   if (g.status === "fulfilled" && g.value.exists()) setGuild(g.value.data());
+  namesDone = true;
 }
-const setGroups = d => { GROUPS = {}; for (const gr of (d && d.state && d.state.groups) || []) GROUPS[gr.id] = gr.name; };
-const setGuild = d => { CLASS = {}; for (const c of (d && d.chars) || []) if (c && c.n) CLASS[fold(c.n)] = c.c || "Unknown"; };
+const setGroups = d => {
+  GROUPS = Object.create(null); GLIST = []; MEMBERG = Object.create(null);
+  for (const gr of (d && d.state && d.state.groups) || []) {
+    if (!gr || !gr.id) continue;
+    const g = {id: String(gr.id).slice(0, 20), name: String(gr.name || "Group").slice(0, 40), slots: []};
+    GROUPS[g.id] = g.name; GLIST.push(g);
+    for (const s of Array.isArray(gr.slots) ? gr.slots : []) {
+      // `old` is free text (e.g. "Bori / Troxib"): its first word is the name, and the row is tagged "unlinked"
+      const n = s && (typeof s.char === "string" && s.char ? s.char : typeof s.old === "string" ? s.old.trim().split(/[\s/]+/)[0] : "");
+      if (!n) continue;
+      g.slots.push({name: n.slice(0, 40), cls: normCls(s.cls), bench: !!s.bench, unl: !(typeof s.char === "string" && s.char)});
+      if (!(fold(n) in MEMBERG)) MEMBERG[fold(n)] = g.id;
+    }
+  }
+};
+// alts are folded under their main (`m`); without guild data every character is its own family
+const setGuild = d => {
+  CLASS = Object.create(null); FAMILY = Object.create(null); FAMS = Object.create(null);
+  for (const c of (d && d.chars) || []) {
+    if (!c || typeof c.n !== "string" || !c.n) continue;
+    const k = fold(c.n), f = fold(typeof c.m === "string" && c.m ? c.m : c.n);
+    if (normCls(c.c) !== "Unknown") CLASS[k] = normCls(c.c);
+    FAMILY[k] = f; (FAMS[f] || (FAMS[f] = [])).push(k);
+  }
+};
+
+// awards passing every filter except the group, the winner and the search
+const pool = () => AWARDS.filter(a => !a.void && (F.other || !isOther(a)) && (!F.boss || a.boss === F.boss));
+const inGroup = a => !F.gid || gidOf(a) === F.gid;
+// the search matches a character's alts too
+const nameHit = (q, name) => fold(name).includes(q) || famKey(name).includes(q) || (FAMS[famKey(name)] || []).some(n => n.includes(q));
 
 function filtered() {
   const q = fold(F.q.trim());
-  return AWARDS.filter(a => !a.void && (F.other || !isOther(a))
-    && (!F.gid || (a.gid || "group:" + a.group) === F.gid || a.wgid === F.gid)
-    && (!F.boss || a.boss === F.boss)
+  return pool().filter(a => inGroup(a)
     && (!F.winner || fold(a.winner) === fold(F.winner))
-    && (!q || fold(`${a.winner} ${itemName(itemId(a))} ${itemId(a)} ${a.boss} ${a.instance} ${groupName(a)} ${a.response} ${a.reason}`).includes(q)));
+    && (!q || fold(`${itemName(itemId(a))} ${itemId(a)} ${a.boss} ${a.instance} ${groupName(a)} ${a.response} ${a.reason}`).includes(q) || nameHit(q, a.winner)));
+}
+
+// ---- members: one row per family (main + alts) of the group's roster, plus winners who aren't on it
+function memberRows(awards) {
+  const rows = new Map();
+  const get = (name, cls, gid, unl) => {
+    const fk = famKey(name);
+    let r = rows.get(fk);
+    if (!r) rows.set(fk, r = {key: fk, chars: new Map(), gids: new Set(), items: [], last: 0, roster: false});
+    const k = fold(name), c = r.chars.get(k);
+    if (!c) r.chars.set(k, {name, cls: CLASS[k] || cls || "Unknown", unl: !!unl});
+    else if (c.cls === "Unknown" && cls) c.cls = cls;
+    if (gid) { r.roster = true; r.gids.add(gid); }
+    return r;
+  };
+  for (const g of GLIST) if (!F.gid || g.id === F.gid) for (const s of g.slots) get(s.name, s.cls, g.id, s.unl);
+  for (const a of awards) { const r = get(a.winner, "", ""); r.items.push(a); r.last = Math.max(r.last, a.t); }
+  for (const r of rows.values()) {
+    const m = r.chars.get(r.key) || r.chars.values().next().value;
+    r.name = m.name; r.cls = m.cls; r.unl = m.unl; r.items.sort((x, y) => y.t - x.t);
+  }
+  return [...rows.values()];
 }
 
 function answerTag(a) {
@@ -177,49 +259,157 @@ function answerTag(a) {
   return kids;
 }
 
-function csv(rows) {
-  const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const head = ["time", "raid group", "instance", "boss", "item id", "item", "winner", "answer", "reason", "winner group"];
-  const lines = [head.map(cell).join(",")].concat(rows.map(a => [toDate(a.t).toISOString(), groupName(a), a.instance, a.boss,
-    itemId(a) || "", itemName(itemId(a)), a.winner, a.response, a.reason, a.wgid ? GROUPS[a.wgid] || "Former group" : ""].map(cell).join(",")));
+function download(head, data, name) {
+  const cell = v => { let t = String(v ?? ""); if ("=+-@\t\r".includes(t[0])) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+  const lines = [head.map(cell).join(",")].concat(data.map(r => r.map(cell).join(",")));
   const link = el("a", {href: URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], {type: "text/csv"})),
-    download: `hysteria-loot-${new Date().toISOString().slice(0, 10)}.csv`});
+    download: `${name}-${new Date().toISOString().slice(0, 10)}.csv`});
   link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
+const csv = rows => download(["time", "raid group", "instance", "boss", "item id", "item", "winner", "answer", "reason", "winner group"],
+  rows.map(a => [toDate(a.t).toISOString(), groupName(a), a.instance, a.boss, itemId(a) || "", itemName(itemId(a)), a.winner, a.response, a.reason,
+    a.wgid ? GROUPS[a.wgid] || "Former group" : ""]), "hysteria-loot");
+const csvMembers = rows => download(["character", "alts", "raid group", "items", "last item"],
+  rows.map(r => [r.name, [...r.chars.values()].map(c => c.name).filter(n => n !== r.name).join(" "), [...r.gids].map(g => GROUPS[g]).join(" / "),
+    r.items.length, r.last ? toDate(r.last).toISOString().slice(0, 10) : ""]), "hysteria-loot-members");
 
 // awards of one raid night: same session, or (no session id) same group and day
 const nightKey = a => a.sid || `${a.gid || a.group}|${toDate(a.t).toDateString()}`;
 
+const gidLabel = (id, many) => GROUPS[id] || (id === "nogroup" ? "No group" : id.startsWith("group:") ? id.slice(6) : many ? "Former group " + id : "Former group");
+
+// hash: #g=<gid> and #m=<name>, both optional (#g=g2&m=Name)
+function readHash() {
+  const h = {g: "", m: ""};
+  for (const part of location.hash.slice(1).split("&")) {
+    const i = part.indexOf("=");
+    if (i < 0) continue;
+    let v;
+    try { v = decodeURIComponent(part.slice(i + 1)); } catch (e) { continue; }
+    v = v.trim().slice(0, 40);
+    if (part.slice(0, i) === "g" && GID_RE.test(v)) h.g = v;
+    else if (part.slice(0, i) === "m" && v) h.m = v;
+  }
+  return h;
+}
+function applyHash() {
+  const h = readHash();
+  F.gid = h.g; F.mem = h.m; F.winner = "";
+  if (h.m) { F.view = "members"; F.scroll = true; }
+}
+function syncHash() {
+  const p = [];
+  if (GID_RE.test(F.gid)) p.push("g=" + F.gid);
+  if (F.view === "members" && F.mem) p.push("m=" + encodeURIComponent(F.mem));
+  history.replaceState(null, "", location.pathname + location.search + (p.length ? "#" + p.join("&") : ""));
+}
+
+// the rows as shown: search, "No loot yet" and sort applied
+function shownMembers(rows) {
+  const q = fold(F.q.trim());
+  const shown = rows.filter(r => (!q || [...r.chars.values()].some(c => nameHit(q, c.name))) && (!F.none || !r.items.length));
+  const cmp = {count: (a, b) => a.items.length - b.items.length, name: (a, b) => a.name.localeCompare(b.name), last: (a, b) => a.last - b.last}[F.sort];
+  return shown.sort((a, b) => F.dir * cmp(a, b) || a.name.localeCompare(b.name));
+}
+
+function membersPanel(rows, awards) {
+  if (!namesDone || (loading && !AWARDS.length)) return el("section", {class: "panel"}, el("div", {class: "msg", style: "margin:24px auto"}, "Loading…"));
+  const shown = shownMembers(rows);
+  const ros = shown.filter(r => r.roster), out = shown.filter(r => !r.roster);
+  const vis = AWARDS.filter(a => !a.void), oldest = vis.length ? shortDay(toDate(Math.min(...vis.map(a => a.t)))) : "";
+  const panel = el("section", {class: "panel"}, el("div", {class: "note"},
+    full ? `Based on all ${vis.length} awards recorded (back to ${oldest}).`
+      : `Based on the ${vis.length} most recent awards loaded (back to ${oldest}). Older awards aren't loaded, so counts can be too low and "no loot yet" can be wrong: use "Load ${PAGE} older" below.`,
+    F.other ? "" : " Disenchant and bank awards aren't counted.",
+    F.boss ? ` Only loot from ${F.boss} is counted.` : "",
+    ` ${ros.length} member${ros.length === 1 ? "" : "s"}, ${ros.filter(r => r.items.length).length} with loot. Alts are counted under their main.`));
+  if (F.mem && !rows.some(r => r.key === famKey(F.mem)))
+    panel.append(el("div", {class: "note", style: "color:var(--warn)"}, `No loot found for ${F.mem} here${F.gid ? " in this group" : ""}.`));
+  const head = (k, t, cls) => el("span", {class: cls || ""}, el("button", {class: "sort" + (F.sort === k ? " on" : ""),
+    onclick: () => { F.dir = F.sort === k ? -F.dir : k === "name" ? 1 : -1; F.sort = k; render(); }}, t + (F.sort === k ? (F.dir < 0 ? " ▼" : " ▲") : "")));
+  panel.append(el("div", {class: "mh"}, head("name", "Member"), head("count", "Items"), head("last", "Last item", "ls")));
+  const row = r => {
+    const open = !!F.mem && famKey(F.mem) === r.key, alts = [...r.chars.values()].filter(c => c.name !== r.name);
+    const now = !r.roster && [r.key, ...(FAMS[r.key] || []), ...r.chars.keys()].map(k => MEMBERG[k]).find(Boolean);
+    const toggle = () => { F.mem = open ? "" : r.name; F.scroll = false; syncHash(); render(); };
+    const res = [el("div", {class: "mr" + (r.items.length ? "" : " zero") + (open ? " open" : ""), id: open ? "openrow" : null, tabindex: "0", role: "button", "aria-expanded": open ? "true" : "false",
+      onclick: toggle, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } }},
+      el("span", {class: "nm", style: `color:var(--${r.cls})`},
+        el("span", {class: "nt", title: r.name}, r.name),
+        !F.gid && r.gids.size ? [...r.gids].map(g => el("span", {class: "tag", style: "color:var(--muted)"}, GROUPS[g])) : null,
+        r.unl ? el("span", {class: "tag", style: "color:var(--muted)", title: "Roster slot is free text, not linked to a character"}, "unlinked") : null,
+        alts.length ? el("span", {class: "tag", style: "color:var(--muted)", title: "Alts: " + alts.map(c => c.name).join(", ")}, `+${alts.length} alt${alts.length === 1 ? "" : "s"}`) : null,
+        now ? el("span", {class: "tag", style: "color:var(--muted)"}, "now in " + GROUPS[now]) : null),
+      el("span", {class: "num"}, r.items.length ? String(r.items.length) : "0"),
+      el("span", {class: "ls"}, r.items.length ? shortDay(toDate(r.last)) : "no loot yet"))];
+    if (open) {
+      const det = el("div", {class: "mdet"});
+      if (alts.length) det.append(el("div", {class: "note"}, "Includes alts: " + alts.map(c => c.name).join(", ")));
+      for (const a of r.items) {
+        const d = toDate(a.t), id = itemId(a), rep = a.winner !== r.name && alts.length ? a.winner : "";
+        det.append(el("div", {class: "e me" + (isOther(a) ? " other" : ""), title: d.toLocaleString()},
+          el("span", {class: "t"}, d.toLocaleDateString(undefined, {month: "short", day: "numeric"})),
+          el("span", {class: "item"}, id ? itemLink(id) : itemName(0), rep ? el("span", {class: "rep"}, "on " + rep) : null),
+          el("span", {class: "ans"}, answerTag(a)),
+          el("span", {class: "boss"}, a.boss || a.instance || "", a.boss && a.instance ? el("span", {class: "rep"}, a.instance) : null)));
+      }
+      if (!r.items.length) det.append(el("div", {class: "note"}, "No loot in the loaded awards."));
+      res.push(det);
+    }
+    return res;
+  };
+  for (const r of ros) panel.append(...row(r));
+  if (!ros.length) panel.append(el("div", {class: "msg", style: "margin:24px auto"}, GLIST.length ? "No member matches." : "No roster loaded, so there is no member list."));
+  if (out.length) {
+    panel.append(el("div", {class: "sub"}, F.gid ? "Not in the group now" : "Not on any roster"),
+      el("div", {class: "note", style: "padding-top:0"}, F.gid ? "Got loot counted for this group but aren't on its roster today." : "Got loot but aren't on any group's roster today."));
+    for (const r of out) panel.append(...row(r));
+  }
+  return panel;
+}
+
 function render() {
-  const rows = filtered();
+  const members = F.view === "members";
+  const rows = members ? [] : filtered();
   const visible = AWARDS.filter(a => !a.void);
-  $("#count").textContent = visible.length ? `${rows.length} shown · ${visible.length} awards loaded${full ? "" : "+"}` : "";
+  const pl = pool(), sel = pl.filter(inGroup);
+  const mrows = members ? memberRows(sel) : null;
+  $("#count").textContent = visible.length ? `${members ? sel.length : rows.length} shown · ${visible.length} awards loaded${full ? "" : "+"}` : "";
 
   const opt = (key, all, pairs) => el("select", {onchange: e => { F[key] = e.target.value; render(); }},
     el("option", {value: ""}, all), pairs.map(([v, l]) => { const o = el("option", {value: v}, l); o.selected = F[key] === v; return o; }));
-  const groups = new Map();
-  for (const a of AWARDS) {
-    const k = a.gid || "group:" + a.group; if (!groups.has(k)) groups.set(k, groupName(a) || "No group");
-    if (a.wgid && !groups.has(a.wgid)) groups.set(a.wgid, GROUPS[a.wgid] || "Former group");
-  }
   const bosses = [...new Set(AWARDS.map(a => a.boss).filter(Boolean))].sort((x, y) => x.localeCompare(y));
-  const search = el("input", {type: "search", placeholder: "Search items, players, bosses…", value: F.q,
+  const search = el("input", {type: "search", placeholder: members ? "Search characters (alts too)…" : "Search items, players, bosses…", value: F.q, maxlength: 60,
     oninput: e => { F.q = e.target.value; const pos = e.target.selectionStart; render(); const s = $("#q"); s.focus(); s.setSelectionRange(pos, pos); }});
   search.id = "q";
   const check = (key, text, title) => el("label", {title}, el("input", {type: "checkbox", checked: F[key],
     onchange: e => { F[key] = e.target.checked; render(); }}), text);
-  const filters = el("section", {class: "panel"}, el("div", {class: "filters"},
+  const seg = (v, t) => el("button", {class: F.view === v ? "on" : "", onclick: () => { F.view = v; F.scroll = false; syncHash(); render(); }}, t);
+    const filters = el("section", {class: "panel"}, el("div", {class: "filters"},
+    el("div", {class: "seg"}, seg("items", "Items"), seg("members", "Members")),
     search,
-    opt("gid", "All raid groups", [...groups].sort((x, y) => x[1].localeCompare(y[1]))),
     opt("boss", "All bosses", bosses.map(b => [b, b])),
     check("other", "Disenchant / bank", "Show items given to the disenchanter or the guild bank"),
-    el("button", {disabled: !rows.length, title: "Download the awards shown as a spreadsheet (CSV)", onclick: () => csv(rows)}, "Download CSV")));
+    members ? check("none", "No loot yet", "Only members without any loot in the loaded awards") : null,
+    el("button", {disabled: !(members ? shownMembers(mrows).length : rows.length), title: members ? "Download the members as a spreadsheet (CSV)" : "Download the awards shown as a spreadsheet (CSV)",
+      onclick: () => members ? csvMembers(shownMembers(mrows).filter(r => r.roster || r.items.length)) : csv(rows)}, "Download CSV")));
+  // group switcher: the winner's group; counts follow the boss and disenchant filters
+  const cnt = Object.create(null);
+  for (const a of pl) cnt[gidOf(a)] = (cnt[gidOf(a)] || 0) + 1;
+  const known = new Set(GLIST.map(g => g.id));
+  const extra = Object.keys(cnt).concat(F.gid ? [F.gid] : []).filter((g, i, all) => !known.has(g) && all.indexOf(g) === i)
+    .sort((x, y) => gidLabel(x).localeCompare(gidLabel(y)));
+  const chip = (id, text) => el("button", {class: "chip" + (F.gid === id ? " sel" : ""), onclick: () => { F.gid = id; F.winner = ""; F.scroll = false; syncHash(); render(); }}, text);
+  const former = extra.filter(g => !GROUPS[g] && g !== "nogroup" && !g.startsWith("group:")).length > 1;
+  filters.append(el("div", {class: "lchips"}, chip("", `All ${pl.length}`),
+    GLIST.map(g => chip(g.id, `${g.name} ${cnt[g.id] || 0}`)),
+    extra.map(g => chip(g, `${gidLabel(g, former)} ${cnt[g] || 0}`))));
 
   const parts = [];
   if (err) parts.push(el("div", {class: "banner"}, err));
   parts.push(filters);
 
-  if (F.winner) {
+  if (F.winner && !members) {
     const mine = rows.filter(a => !isOther(a));
     parts.push(el("section", {class: "panel who"},
       el("b", {style: `color:var(--${clsOf(F.winner)})`}, F.winner),
@@ -257,15 +447,22 @@ function render() {
   }
   if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"},
     err ? "" : loading ? "Loading…" : AWARDS.length ? "No award matches the filters." : "No loot recorded yet. Awards from the guild addon's loot council show up here."));
-  parts.push(list);
+  parts.push(members ? membersPanel(mrows, sel) : list);
 
   parts.push(el("div", {class: "foot"},
     full ? el("span", {class: "small"}, AWARDS.length ? "That's everything." : "")
          : el("button", {disabled: loading, onclick: loadMore}, loading ? "Loading…" : err ? "Try again" : AWARDS.length ? `Load ${PAGE} older` : "Load")));
   $("#app").replaceChildren(...parts);
+  if (F.scroll && members && namesDone && !loading) {
+    const o = $("#openrow");
+    if (o) o.scrollIntoView({block: "center"});
+    F.scroll = false;
+  }
 }
 
 let preview = false;
+if (location.hash) applyHash();
+addEventListener("hashchange", () => { applyHash(); render(); });
 const app = initializeApp(firebaseConfig);
 db = getFirestore(app);
 loadNames().then(() => { if (!preview) render(); });
@@ -277,6 +474,7 @@ window.lootPreview = ({loot = [], roster = null, guild = null} = {}) => {
   preview = true;
   if (roster) setGroups(roster);
   if (guild) setGuild(guild);
+  if (!roster) { GROUPS = Object.create(null); GLIST = []; MEMBERG = Object.create(null); }
   AWARDS = loot.map((d, i) => clean(d.id || "p" + i, d)).filter(Boolean).sort((x, y) => y.t - x.t);
   full = true; err = ""; loading = false;
   render();
