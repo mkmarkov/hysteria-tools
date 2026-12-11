@@ -524,6 +524,123 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
   }
 }
 
+// raids
+{
+  const DAY = new Date(now * 1000).toISOString().slice(0, 10);
+  const D8 = DAY.replace(/-/g, '');
+  const RID = 'g1_' + D8;
+  const NL = String.fromCharCode(10);
+  const bosses = (n, len) => Array.from({ length: n }, (_, i) => ({ name: ('Boss ' + i).padEnd(len || 6, 'x'), encounter: 100 + i,
+    at: now - 3000 + i, kills: 1, wipes: 0 }));
+  const people = (n, len) => {
+    const m = {};
+    for (let i = 0; i < n; i++) m[('Pl' + String(i).padStart(2, '0')).padEnd(len || 6, 'x')] = { class: 'WARRIOR', seen: 2, of: 3 };
+    return m;
+  };
+  const raid = (over) => ({ date: DAY, gid: 'g1', group: 'Prime', zone: 'Molten Core', start: now - 7200, end: now - 60,
+    bosses: bosses(2), attendees: { Aldor: { class: 'PRIEST', seen: 2, of: 2 }, Bori: { class: '', seen: 1, of: 2 } },
+    snapshots: 2, rev: 1, uploadedAt: now, uploaderUid: UIDS.off1, ...over });
+  const r = raid();
+  const pre = [['raids', RID, r]];
+  T('raids read by anyone', 'anon', 'get', 'raids', RID, null, A, pre);
+  T('raids list by anyone', 'anon', 'list', 'raids', '', null, A, pre);
+  T('raids create by officer', 'off1', 'create', 'raids', RID, r, A);
+  T('raids create by officer 2', 'off2', 'create', 'raids', RID, raid({ uploaderUid: UIDS.off2 }), A);
+  T('raids create without a group (nogroup)', 'off1', 'create', 'raids', 'nogroup_' + D8, raid({ gid: 'nogroup', group: '' }), A);
+  T('raids create by upsert (PATCH without a precondition)', 'off1', 'upsert', 'raids', RID, r, A);
+  T('raids created twice (second create, REST documentId)', 'off1', 'create', 'raids', RID, r, R, pre);
+  T('raids update rev 2 (stored 1)', 'off2', 'update', 'raids', RID, raid({ rev: 2, snapshots: 3, uploaderUid: UIDS.off2 }), A, pre);
+  T('raids upsert rev 2 over rev 1', 'off1', 'upsert', 'raids', RID, raid({ rev: 2 }), A, pre);
+  T('raids update rev 999999 -> 1000000', 'off1', 'update', 'raids', RID, raid({ rev: 1000000 }), A, [['raids', RID, raid({ rev: 999999 })]]);
+  T('raids update with the same rev', 'off1', 'update', 'raids', RID, raid({ rev: 1, snapshots: 3 }), D, pre);
+  T('raids upsert with the same rev', 'off1', 'upsert', 'raids', RID, raid({ rev: 1, snapshots: 3 }), D, pre);
+  T('raids update with a lower rev', 'off1', 'update', 'raids', RID, raid({ rev: 3 }), D, [['raids', RID, raid({ rev: 5 })]]);
+  T('raids update by another user', 'other', 'update', 'raids', RID, raid({ rev: 2, uploaderUid: UIDS.other }), D, pre);
+  T('raids update by a revoked key', 'revoked', 'update', 'raids', RID, raid({ rev: 2, uploaderUid: UIDS.revoked }), D, pre);
+  T('raids update by anonymous', 'anon', 'update', 'raids', RID, raid({ rev: 2 }), D, pre);
+  T('raids update changing the group id', 'off1', 'update', 'raids', RID, raid({ rev: 2, gid: 'g2' }), D, pre);
+  T('raids update changing the night', 'off1', 'update', 'raids', RID, raid({ rev: 2, date: '2026-01-02' }), D, pre);
+  T('raids delete by officer', 'off1', 'delete', 'raids', RID, null, D, pre);
+  T('raids delete by anonymous', 'anon', 'delete', 'raids', RID, null, D, pre);
+  T('raids create by other user', 'other', 'create', 'raids', RID, raid({ uploaderUid: UIDS.other }), D);
+  T('raids create by revoked key', 'revoked', 'create', 'raids', RID, raid({ uploaderUid: UIDS.revoked }), D);
+  T('raids create by anonymous', 'anon', 'create', 'raids', RID, r, D);
+  T('raids create with the uploaderUid of another user', 'off1', 'create', 'raids', RID, raid({ uploaderUid: UIDS.off2 }), D);
+  for (const id of ['G1_' + D8, 'g1-x_' + D8, 'g1_' + D8.slice(1), 'g1_' + D8 + '0', 'g1' + D8, '_' + D8, 'g1_2020010a', 'a'.repeat(41) + '_' + D8]) {
+    T('raids bad id ' + id, 'off1', 'create', 'raids', id, r, D);
+  }
+  T('raids id with a slash', 'off1', 'create', 'raids', 'g1/x_' + D8, r, R);
+  T('raids id of another group than gid', 'off1', 'create', 'raids', 'g2_' + D8, r, D);
+  T('raids id with another night than the date', 'off1', 'create', 'raids', 'g1_20200101', r, D);
+  for (const k of Object.keys(r)) T('raids missing ' + k, 'off1', 'create', 'raids', RID, without(r, k), D);
+  T('raids with an extra field', 'off1', 'create', 'raids', RID, raid({ extra: 1 }), D);
+  T('raids with an uploaded-by name', 'off1', 'create', 'raids', RID, raid({ by: 'Aldor' }), D);
+  for (const [n, v] of [['2026-13-01', '2026-13-01'], ['2026-1-01', '2026-1-01'], ['a number', 20261201], ['with a time', DAY + 'T10:00'],
+    ['null', null]]) T('raids date ' + n, 'off1', 'create', 'raids', RID, raid({ date: v }), D);
+  for (const [n, f, v] of [['group of 61 characters', 'group', 'g'.repeat(61)], ['group with |', 'group', 'a|b'],
+    ['group with a newline', 'group', 'a' + NL + 'b'], ['group a number', 'group', 5], ['group null', 'group', null],
+    ['zone of 61 characters', 'zone', 'z'.repeat(61)], ['zone with |', 'zone', 'a|b'], ['zone a number', 'zone', 5],
+    ['gid with upper case', 'gid', 'G1'], ['gid empty', 'gid', ''], ['gid a number', 'gid', 1],
+    ['start a string', 'start', '100'], ['start a double', 'start', new Dbl(1700000000.5)], ['start 1000', 'start', 1000],
+    ['end before start', 'end', now - 8000], ['end a string', 'end', 'x'], ['end past 4000000000', 'end', 4000000001],
+    ['snapshots 0', 'snapshots', 0], ['snapshots 301', 'snapshots', 301], ['snapshots a double', 'snapshots', new Dbl(2)],
+    ['snapshots a string', 'snapshots', '2'], ['uploadedAt 25 hours old', 'uploadedAt', now - 90000],
+    ['uploadedAt 2 hours ahead', 'uploadedAt', now + 7200], ['uploadedAt a string', 'uploadedAt', 'x'],
+    ['rev 0', 'rev', 0], ['rev -1', 'rev', -1], ['rev 1000001', 'rev', 1000001], ['rev a double', 'rev', new Dbl(1)],
+    ['rev a string', 'rev', '1']]) {
+    T('raids ' + n, 'off1', 'create', 'raids', RID, raid({ [f]: v }), D);
+  }
+  // containers
+  for (const [n, v] of [['a map', { a: 1 }], ['a string', 'x'], ['null', null], ['a number', 3], ['21 entries', bosses(21)]]) {
+    T('raids bosses ' + n, 'off1', 'create', 'raids', RID, raid({ bosses: v }), D);
+  }
+  for (const [n, v] of [['empty', []], ['one', bosses(1)], ['20 with 60-character names', bosses(20, 60)]]) {
+    T('raids ok: bosses ' + n, 'off1', 'create', 'raids', RID, raid({ bosses: v }), A);
+  }
+  for (const [n, v] of [['empty', {}], ['a list', [1, 2]], ['a string', 'x'], ['null', null], ['81 names', people(81)],
+    ['a name of 1 character', { A: { class: '', seen: 1, of: 1 } }], ['a name of 49 characters', { ['a'.repeat(49)]: { class: '', seen: 1, of: 1 } }],
+    ['a name with |', { 'Al|dor': { class: '', seen: 1, of: 1 } }], ['a name with a dash', { 'Al-dor': { class: '', seen: 1, of: 1 } }],
+    ['a name with a slash', { 'Al/dor': { class: '', seen: 1, of: 1 } }], ['a name with a newline', { ['Al' + NL + 'dor']: { class: '', seen: 1, of: 1 } }],
+    ['a name with U+200B', { ['Al' + String.fromCharCode(0x200b) + 'dor']: { class: '', seen: 1, of: 1 } }],
+    ['one bad name among 79 good ones', { ...people(79), 'x|y': { class: '', seen: 1, of: 1 } }]]) {
+    T('raids attendees ' + n, 'off1', 'create', 'raids', RID, raid({ attendees: v }), D);
+  }
+  for (const [n, v] of [['one', { Aldor: { class: 'PRIEST', seen: 1, of: 1 } }],
+    ['a name with a space and an accent', { 'Élodie Marie': { class: 'MAGE', seen: 1, of: 1 } }],
+    ['80 names', people(80)], ['names of 48 characters', people(5, 48)], ['names of 2 characters', { Al: { class: '', seen: 1, of: 1 } }]]) {
+    T('raids ok: attendees ' + n, 'off1', 'create', 'raids', RID, raid({ attendees: v }), A);
+  }
+  // wcl: optional, exactly a report link
+  const base = 'https://forever.warcraftlogs.com/reports/';
+  for (const [n, v] of [['forever', base + 'vWD9cmpryxKB1J8d'], ['www', 'https://www.warcraftlogs.com/reports/vWD9cmpryxKB1J8d'],
+    ['classic', 'https://classic.warcraftlogs.com/reports/vWD9cmpryxKB1J8d'], ['8-character code', base + 'abcdefgh'],
+    ['32-character code', base + 'a'.repeat(32)]]) T('raids wcl ok: ' + n, 'off1', 'create', 'raids', RID, raid({ wcl: v }), A);
+  for (const [n, v] of [['another host', 'https://evil.example/reports/vWD9cmpryxKB1J8d'],
+    ['a look-alike host', 'https://forever.warcraftlogs.com.evil.example/reports/vWD9cmpryxKB1J8d'],
+    ['http', 'http://forever.warcraftlogs.com/reports/vWD9cmpryxKB1J8d'], ['a 7-character code', base + 'abcdefg'],
+    ['a 33-character code', base + 'a'.repeat(33)], ['a path after the code', base + 'vWD9cmpryxKB1J8d/x'],
+    ['a query', base + 'vWD9cmpryxKB1J8d?fight=1'], ['a fragment', base + 'vWD9cmpryxKB1J8d#fight=1'],
+    ['the user report list', 'https://forever.warcraftlogs.com/user/reports-list/1401586'], ['empty', ''],
+    ['over 100 characters', base + 'a'.repeat(32) + '/' + 'b'.repeat(40)], ['a number', 5], ['null', null],
+    ['a list', [base + 'vWD9cmpryxKB1J8d']]]) T('raids wcl ' + n, 'off1', 'create', 'raids', RID, raid({ wcl: v }), D);
+  T('raids ok: uploadedAt 23 hours old', 'off1', 'create', 'raids', RID, raid({ uploadedAt: now - 82800 }), A);
+  T('raids ok: end = start, times at 4000000000', 'off1', 'create', 'raids', RID, raid({ start: 4000000000, end: 4000000000 }), A);
+  T('raids ok: rev 1000000, snapshots 300', 'off1', 'create', 'raids', RID, raid({ rev: 1000000, snapshots: 300 }), A);
+  // the largest document: 80 attendees with 48-character names, 20 bosses with 60-character names, every text at its limit
+  {
+    const big = (over) => raid({ gid: 'a'.repeat(40), group: 'g'.repeat(60), zone: 'z'.repeat(60), bosses: bosses(20, 60),
+      attendees: people(80, 48), snapshots: 300, start: 4000000000 - 9, end: 4000000000, rev: 1000000,
+      wcl: base + 'a'.repeat(32), ...over });
+    const BID = 'a'.repeat(40) + '_' + D8;
+    T('raids maximal document (80 attendees, 20 bosses, every text at its limit)', 'off1', 'create', 'raids', BID, big(), A);
+    T('raids maximal document, update', 'off1', 'update', 'raids', BID, big(), A, [['raids', BID, big({ rev: 999999 })]]);
+    T('raids maximal document with 81 attendees', 'off1', 'create', 'raids', BID, big({ attendees: people(81, 48) }), D);
+    T('raids maximal document with 21 bosses', 'off1', 'create', 'raids', BID, big({ bosses: bosses(21, 60) }), D);
+    T('raids maximal document with one name of 49 characters', 'off1', 'create', 'raids', BID,
+      big({ attendees: { ...people(79, 48), ['b'.repeat(49)]: { class: '', seen: 1, of: 1 } } }), D);
+  }
+}
+
 // closed
 T('attendance is closed (officer create)', 'off1', 'create', 'attendance', 'a1', { at: now, kind: 'boss', members: [] }, D);
 T('attendance is closed (officer read)', 'off1', 'get', 'attendance', 'a1', null, D);

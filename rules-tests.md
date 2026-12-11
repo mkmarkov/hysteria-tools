@@ -199,6 +199,40 @@ fits, 600 does not. `hasOnly` is type-exact: a double 2.0, a string, a bool, nul
 | officer | create, update | the maximal document: 48-character name and id, 40-character zone, pulls 10000, 40 labels of 40 characters with counts of 300 in each of the three maps, times at 4000000000, rev 1000000 | allow |
 | officer | create | the maximal document with 41 labels in the last map; a label of 41 characters in the first map; one count of 301 in the last map | deny |
 
+## raids
+
+One document per raid group per raid night, id `<gid>_<YYYYMMDD>`. Public read (get and list). Officers create and update with
+`uploaderUid` = their own uid; an update needs a higher `rev`; no delete. Container checks only (type and size): the entries of
+`bosses` and the values of `attendees` are not checked per entry (the rules stop at 1000 expressions); the attendee names are
+checked as one joined text.
+
+| Who | Operation | Document | Expected |
+|---|---|---|---|
+| anon | get, list | an existing night | allow |
+| officer, officer 2 | create | a valid night (also `nogroup_<night>`, also by upsert) | allow |
+| officer | create | the same id twice | refused (409) |
+| officer, officer 2 | update, upsert | stored rev 1, new rev 2; stored 999999, new 1000000 | allow |
+| officer | update, upsert | same rev, or a lower rev | deny |
+| officer | update | another gid or another date than the stored one (id no longer fits) | deny |
+| other, revoked, anon | create, update | valid documents | deny |
+| officer, anon | delete | an existing document | deny |
+| officer | create | uploaderUid of another user | deny |
+| officer | create | ids with upper case, a `-`, a short or long date part, no date, no gid, a 41-character gid part; id of another group than `gid` or another night than `date` | deny |
+| officer | create | id with a slash | refused |
+| officer | create | one required field missing (12 cases); an unknown extra field | deny |
+| officer | create | date 2026-13-01, 2026-1-01, a number, with a time, null | deny |
+| officer | create | group or zone of 61 characters, with `|`, with a newline, a number, null; gid upper case, empty, a number | deny |
+| officer | create | start a string, a double, 1000; end before start, a string, past 4000000000 | deny |
+| officer | create | snapshots 0, 301, a double, a string; uploadedAt 25 hours old, 2 hours ahead, a string; rev 0, -1, 1000001, a double, a string | deny |
+| officer | create | bosses a map, a string, null, a number, 21 entries | deny |
+| officer | create | attendees empty, a list, a string, null, 81 names; a name of 1 or 49 characters, with `|`, `-`, `/`, a newline, U+200B; one bad name among 79 good ones | deny |
+| officer | create | bosses empty, one, 20 with 60-character names; attendees one, accented with a space, 80, names of 48 or 2 characters | allow |
+| officer | create | `wcl` on forever, www or classic `.warcraftlogs.com/reports/<8-32 letters or digits>` | allow |
+| officer | create | `wcl` on another host or a look-alike host, http, a 7 or 33 character code, a path, query or fragment after the code, the user report list, empty, over 100 characters, a number, null, a list | deny |
+| officer | create | uploadedAt 23 hours old; start = end at 4000000000; rev 1000000 with 300 snapshots | allow |
+| officer | create, update | the maximal document: 40-character gid and id, 60-character group and zone, 20 bosses with 60-character names, 80 attendees with 48-character names, 300 snapshots, 73-character `wcl`, times at 4000000000, rev 1000000 | allow |
+| officer | create | the maximal document with 81 attendees, 21 bosses, or one 49-character name | deny |
+
 ## Closed
 
 | Who | Operation | Document | Expected |

@@ -412,6 +412,51 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Raid nights (public, view only): one document per raid group per raid night, for the raid history page, built by an
+    // officer's helper from the addon's attendance snapshots and the combat log (helper app: lib/raidnights.js). The id is
+    // <gid>_<YYYYMMDD> (gid as on the site, e.g. g1, or nogroup), the date being the night, so it joins with
+    // consumes/<char>_<YYYYMMDD> and with loot (gid, date). start and end (Unix seconds) are always there.
+    // bosses: a list of at most 20 of { name, encounter, at, kills, wipes }; attendees: a map character name ->
+    // { class, seen, of } of 1..80 names. The helper sends the whole document again with a higher `rev` when the night's data
+    // grows, so a stale or repeated upload is refused and the better document stays. Never deleted. Clean-up after a leaked
+    // officer key: revoke the key, then an admin deletes the documents with that uploaderUid.
+    // wcl (a Warcraft Logs report) is optional and exactly a report link: no other host, no path, no query.
+    // Rules stop after 1000 expressions, so there is no check per boss or per attendee: the two containers are checked for type
+    // and size, and the attendee names are joined into one text and matched once (split on | gives as many parts as there are
+    // names only if no name holds a |). The entries' own fields are written by the helper (officers only) and tested there.
+    function raidsOk(id, d) {
+      let day = d.date.replace('-', '').replace('-', '');
+      return id.matches('[a-z0-9_]{1,40}_[0-9]{8}')
+        && d.keys().hasOnly(['date', 'gid', 'group', 'zone', 'start', 'end', 'bosses', 'attendees', 'snapshots', 'wcl',
+             'rev', 'uploadedAt', 'uploaderUid'])
+        && d.keys().hasAll(['date', 'gid', 'group', 'zone', 'start', 'end', 'bosses', 'attendees', 'snapshots', 'rev',
+             'uploadedAt', 'uploaderUid'])
+        && d.date is string && d.date.matches('20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])')
+        && d.gid is string && d.gid.matches('[a-z0-9_]{1,40}')
+        && id == d.gid + '_' + day
+        && d.group is string && d.group.matches('[^\\p{C}\\p{Zl}\\p{Zp}|]{0,60}')
+        && d.zone is string && d.zone.matches('[^\\p{C}\\p{Zl}\\p{Zp}|]{0,60}')
+        && validTime(d.start) && validTime(d.end) && d.end >= d.start
+        && d.bosses is list && d.bosses.size() <= 20
+        && d.attendees is map && d.attendees.size() >= 1 && d.attendees.size() <= 80
+        && d.attendees.keys().join('|').matches('[^\\p{C}\\p{Zl}\\p{Zp}/|-]{2,48}([|][^\\p{C}\\p{Zl}\\p{Zp}/|-]{2,48})*')
+        && d.attendees.keys().join('|').split('[|]').size() == d.attendees.size()
+        && d.snapshots is int && d.snapshots >= 1 && d.snapshots <= 300
+        && (!('wcl' in d) || (d.wcl is string && d.wcl.size() <= 100
+             && d.wcl.matches('https://(forever|www|classic)[.]warcraftlogs[.]com/reports/[A-Za-z0-9]{8,32}')))
+        && d.uploaderUid == request.auth.uid
+        && d.uploadedAt is int
+        && d.uploadedAt >= request.time.toMillis() / 1000 - 86400
+        && d.uploadedAt <= request.time.toMillis() / 1000 + 3600
+        && d.rev is int && d.rev >= 1 && d.rev <= 1000000;
+    }
+    match /raids/{id} {
+      allow read: if true;   // get and list (the page lists with orderBy date desc, limit 60)
+      allow create: if isOfficer() && raidsOk(id, request.resource.data);
+      allow update: if isOfficer() && raidsOk(id, request.resource.data)
+        && request.resource.data.rev > resource.data.rev;
+      allow delete: if false;
+    }
 
     // Loot log: what happened in the loot council (awards, winner changes, undo, hand-over, officer-set answers, session
     // start and end), shown on the audit page. Unlike `audit` it is written by an officer's helper over plain REST, which
