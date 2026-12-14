@@ -137,6 +137,7 @@ main{max-width:1880px;margin:0 auto;padding:14px 16px}
 .a .who{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tag{font-size:11px;padding:0 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap;display:inline-block}
 .tag.need,.tag.yes{color:var(--ok);border-color:#2f6b40}.tag.off{color:var(--accent);border-color:#3d5687}
+.tag.minor{color:#6cc4ff;border-color:#2f6b8a}.tag.pass{color:var(--muted);border-color:var(--line)}
 .tag.de{color:#d29bff;border-color:#5a3d7a}.tag.wait,.tag.maybe{color:var(--warn);border-color:#6b4a23}.tag.no{color:var(--danger);border-color:#6b2f2f}
 .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px}
 .filters input[type=search]{flex:1;min-width:180px}
@@ -1018,10 +1019,23 @@ function lootFor(g) {
   }).finally(() => { if (GID === g.id) render(); });
   return null;
 }
+// Tag colour class from the answer text (rcode is only the button position, so it differs per session).
+const RESP_CLASS = {
+  need: ["need", "bis", "main spec", "main", "ms", "нужда"],
+  minor: ["minor upgrade", "mu", "upgrade", "малък ъпгрейд", "ъпгрейд"],
+  off: ["off spec", "offspec", "off-spec", "os", "greed", "офспек"],
+  pass: ["pass"],
+};
+function respClass(a) {
+  const r = String(a.response || "").trim().toLowerCase();
+  if (!r) return a.rcode === 1 ? "need" : "off";
+  for (const k in RESP_CLASS) if (RESP_CLASS[k].includes(r)) return k;
+  return "";
+}
 function answerTag(a) {
   if (isOther(a)) return el("span", {class: "tag de"}, a.reason);
   const kids = [];
-  if (a.response) kids.push(el("span", {class: "tag " + (a.rcode === 1 ? "need" : "off")}, a.response));
+  if (a.response) kids.push(el("span", {class: "tag " + respClass(a)}, a.response));
   if (a.reason) kids.push(" ", a.reason);
   if (!a.given) kids.push(" ", el("span", {class: "tag wait", title: "Not handed over yet (or not confirmed)"}, "pending"));
   return kids;

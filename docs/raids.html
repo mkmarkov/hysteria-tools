@@ -75,6 +75,7 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
 .tag.grp{color:var(--muted)}.row .grp .tag{margin-right:6px}
 .tag{font-size:11px;padding:0 6px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;display:inline-block}
 .tag.need{color:var(--ok);border-color:#2f6b40}.tag.off{color:var(--accent);border-color:#3d5687}
+.tag.minor{color:#6cc4ff;border-color:#2f6b8a}.tag.pass{color:var(--muted);border-color:var(--line)}
 .tag.de{color:#d29bff;border-color:#5a3d7a}.tag.wait{color:var(--warn);border-color:#6b4a23}
 .night{padding:8px 14px 10px;border-top:1px solid #20242d}
 .night .nh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px}
@@ -522,10 +523,23 @@ function attendanceSection(r) {
 
 const itemName = id => (ITEM_NAMES[id] && ITEM_NAMES[id].n) || (id ? `Item ${id}` : "Unknown item");
 const isOther = a => OTHER_REASONS.has(fold(a.reason));
+// Tag colour class from the answer text (rcode is only the button position, so it differs per session).
+const RESP_CLASS = {
+  need: ["need", "bis", "main spec", "main", "ms", "нужда"],
+  minor: ["minor upgrade", "mu", "upgrade", "малък ъпгрейд", "ъпгрейд"],
+  off: ["off spec", "offspec", "off-spec", "os", "greed", "офспек"],
+  pass: ["pass"],
+};
+function respClass(a) {
+  const r = String(a.response || "").trim().toLowerCase();
+  if (!r) return a.rcode === 1 ? "need" : "off";
+  for (const k in RESP_CLASS) if (RESP_CLASS[k].includes(r)) return k;
+  return "";
+}
 function answerTag(a) {
   if (isOther(a)) return el("span", {class: "tag de"}, a.reason);
   const kids = [];
-  if (a.response) kids.push(el("span", {class: "tag " + (a.rcode === 1 ? "need" : "off")}, a.response));
+  if (a.response) kids.push(el("span", {class: "tag " + respClass(a)}, a.response));
   else kids.push(el("span", {class: "mute"}, "no answer"));
   if (a.reason) kids.push(" ", a.reason);
   if (!a.given) kids.push(" ", el("span", {class: "tag wait", title: "Not marked as handed over (it may still have been traded)"}, "not confirmed"));

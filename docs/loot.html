@@ -49,6 +49,7 @@ main{max-width:1040px;margin:0 auto;padding:16px}
 .e.other .item a,.e.other .win{opacity:.6}
 .tag{font-size:11px;padding:0 6px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;text-decoration:none;display:inline-block}
 .tag.need{color:var(--ok);border-color:#2f6b40}.tag.off{color:var(--accent);border-color:#3d5687}
+.tag.minor{color:#6cc4ff;border-color:#2f6b8a}.tag.pass{color:var(--muted);border-color:var(--line)}
 .tag.de{color:#d29bff;border-color:#5a3d7a}
 .tag.wait{color:var(--warn);border-color:#6b4a23}
 .msg{max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
@@ -250,10 +251,23 @@ function memberRows(awards) {
   return [...rows.values()];
 }
 
+// Tag colour class from the answer text (rcode is only the button position, so it differs per session).
+const RESP_CLASS = {
+  need: ["need", "bis", "main spec", "main", "ms", "нужда"],
+  minor: ["minor upgrade", "mu", "upgrade", "малък ъпгрейд", "ъпгрейд"],
+  off: ["off spec", "offspec", "off-spec", "os", "greed", "офспек"],
+  pass: ["pass"],
+};
+function respClass(a) {
+  const r = String(a.response || "").trim().toLowerCase();
+  if (!r) return a.rcode === 1 ? "need" : "off";
+  for (const k in RESP_CLASS) if (RESP_CLASS[k].includes(r)) return k;
+  return "";
+}
 function answerTag(a) {
   if (isOther(a)) return el("span", {class: "tag de"}, a.reason);
   const kids = [];
-  if (a.response) kids.push(el("span", {class: "tag " + (a.rcode === 1 ? "need" : "off")}, a.response));
+  if (a.response) kids.push(el("span", {class: "tag " + respClass(a)}, a.response));
   if (a.reason) kids.push(" ", a.reason);
   if (!a.given) kids.push(" ", el("span", {class: "tag wait", title: "Not marked as handed over (it may still have been traded)"}, "not confirmed"));
   return kids;
