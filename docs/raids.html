@@ -45,12 +45,17 @@ main{max-width:1040px;margin:0 auto;padding:16px}
 .row .zn,.row .bs,.row .at{color:var(--muted)}
 .row .bs,.row .at{font-variant-numeric:tabular-nums}
 .row .wl{text-align:center}
-.prow{display:grid;grid-template-columns:minmax(0,2fr) 76px 52px 58px 66px 66px 66px 58px 118px;gap:10px;align-items:baseline;padding:6px 14px;border-top:1px solid #20242d}
-.prow.hd{color:var(--muted);font-size:12px;border-top:none}
-.prow .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.prow .num,.prow .ls{font-variant-numeric:tabular-nums;color:var(--muted)}
-.prow button.sort{background:none;border:none;padding:0;color:inherit;font-size:12px;text-align:left}
-.prow button.sort.on{color:var(--gold)}
+.pgs{overflow-x:auto;max-width:100%}
+.pgrid{border-collapse:separate;border-spacing:0;min-width:100%;font-variant-numeric:tabular-nums}
+.pgrid th,.pgrid td{padding:5px 8px;border-top:1px solid #20242d;text-align:center;white-space:nowrap;background:var(--panel)}
+.pgrid th{border-top:none;color:var(--muted);font-size:12px;font-weight:400}
+.pgrid td{color:var(--muted)}.pgrid td.ok{color:var(--ok)}.pgrid td.warn{color:var(--warn)}
+.pgrid .pn{position:sticky;left:0;z-index:1;text-align:left;padding-left:14px;border-right:1px solid var(--line)}
+.pgrid .pn a{display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.pgrid button.sort{background:none;border:none;padding:0;color:inherit;font-size:12px}
+.pgrid button.sort.on{color:var(--gold)}
+.pgrid td.pc{cursor:pointer}.pgrid td.pc:hover{background:var(--panel2)}
+.pm{font-weight:700}.pm.c{color:var(--ok)}.pm.b{color:var(--accent)}.pm.e{color:#d29bff}.pm.n{color:var(--danger)}.pm.m{color:var(--warn)}
 a.nm{text-decoration:none}
 a.nm:hover{text-decoration:underline}
 .ok{color:var(--ok)}.warn{color:var(--warn)}.mute{color:var(--muted)}
@@ -119,15 +124,12 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
 .evh{padding:8px 14px 2px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 .banner{padding:10px 14px;border-radius:8px;margin-bottom:12px;border:1px solid;background:#2b1e1e;border-color:#6b2f2f;color:#ffd0cc}
 @media (max-width:760px){
+  .pgrid .pn a{max-width:96px}.pgrid .pn{padding-left:10px}.pgrid th,.pgrid td{padding:5px 6px}
   .row{grid-template-columns:minmax(0,1fr) auto auto 28px;row-gap:2px}
   .row.hd{display:none}
   .row .grp,.row .zn{grid-column:1/-1}
   .row .dt{grid-column:1;grid-row:1}.row .bs{grid-column:2;grid-row:1}.row .at{grid-column:3;grid-row:1}.row .wl{grid-column:4;grid-row:1}
-  .prow{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:2px}
   .pick button{min-height:38px;padding:4px 11px;font-size:13px}
-  .prow .nmw,.prow .nmh{grid-column:1/-1}
-  .prow .ls{grid-column:1/-1}
-  .prow.hd .ls{display:none}
   .crow{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}
   .crow.hd{display:none}
   .crow .grp,.crow .ti,.crow .cn,.crow .lk{grid-column:1/-1}
@@ -195,6 +197,7 @@ const DISCORD_RE = /^https:\/\/(discord\.com|ptb\.discord\.com|canary\.discord\.
 const ROLES = ["Tanks", "Healers", "Melee", "Ranged"];
 const MARK_VALUES = ["bench", "excused", "noshow"], MARKS_MAX = 80, MARK_PAR = 2, MARK_CHUNK = 30;
 const MARK_LABEL = {bench: "Benched", excused: "Excused", noshow: "No-show"}, MARK_CLASS = {bench: "off", excused: "de", noshow: "noshow"};
+const MIN_RAID = 20, RUN_COLS = 12, PG_KEY = "hysteriaRaidsGroup"; // Players view: smallest run counted (attendees), run columns shown by default, remembered group
 const OTHER_REASONS = new Set(["disenchant", "bank"]);
 
 let db = null, preview = false, RAIDS = [], lastDoc = null, full = false, err = "", loading = false, loaded = false, warned = false;
@@ -212,7 +215,7 @@ let MARKS = Object.create(null), PMARKS = Object.create(null), PMFAIL = new Set(
 const SAVING = new Set(); // "runId|person" being saved
 let officer = false, access = null, markTimer = 0, MARKS_OK = null; // MARKS_OK: a runMarks read worked (true) / was denied (false) / not tried
 const OPEN = new Set(); // calendar events that are expanded
-const F = {exact: false, gid: "", zone: "", q: "", view: "nights", sort: "pct", dir: -1};
+const F = {exact: false, gid: "", zone: "", q: "", view: "nights", sort: "pct", dir: -1, pg: "", older: false};
 
 const fold = s => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const pad2 = v => String(v).padStart(2, "0");
@@ -794,21 +797,22 @@ function filtered() {
     && (!q || r.attendees.some(a => a.seen > 0 && (F.exact ? fold(a.name) === q : fold(a.name).includes(q)))));
 }
 
+let curPG = "";
 function filterBar(showSearch) {
-  const groups = new Map();
-  for (const r of RAIDS) gidNames(r).forEach((n, i) => { if (!groups.has(r.gids[i])) groups.set(r.gids[i], n); });
-  for (const e of EVENTS) if (!groups.has(e.gid)) groups.set(e.gid, gidName(e.gid));
+  const groups = groupMap(), pl = F.view === "players";
+  curPG = pl ? pickGroup(groups) : "";
   const cal = F.view === "cal";
   const zones = [...new Set(RAIDS.map(r => r.zone).filter(Boolean))].sort((x, y) => x.localeCompare(y));
   if (F.gid && !groups.has(F.gid)) F.gid = "";
   if (F.zone && !zones.includes(F.zone)) F.zone = "";
   const opt = (key, all, pairs) => el("select", {onchange: e => { F[key] = e.target.value; render(); }},
     el("option", {value: ""}, all), pairs.map(([v, l]) => el("option", {value: v, selected: F[key] === v}, l)));
-  const search = el("input", {type: "search", id: "q", placeholder: showSearch ? "Player (shows the runs they attended)…" : "Find a player…", value: F.q, maxlength: 48,
+  const search = el("input", {type: "search", id: "q", placeholder: showSearch && !pl ? "Player (shows the runs they attended)…" : "Find a player…", value: F.q, maxlength: 48,
     oninput: e => { F.q = e.target.value; F.exact = false; const p = e.target.selectionStart; render(); const s = $("#q"); s.focus(); s.setSelectionRange(p, p); }});
   const seg = (v, t) => el("button", {class: F.view === v ? "on" : "", onclick: () => { F.view = v; render(); }}, t);
   return el("section", {class: "panel"}, el("div", {class: "filters"}, el("div", {class: "seg"}, seg("nights", "Runs"), seg("players", "Players"), seg("cal", "Calendar")),
-    cal ? null : search, opt("gid", "All raid groups", [...groups].sort((x, y) => x[1].localeCompare(y[1]))),
+    cal ? null : search, pl ? el("select", {onchange: e => setPG(e.target.value)}, [...groups].sort((x, y) => x[1].localeCompare(y[1])).map(([v, l]) => el("option", {value: v, selected: v === curPG}, l)))
+      : opt("gid", "All raid groups", [...groups].sort((x, y) => x[1].localeCompare(y[1]))),
     cal ? null : opt("zone", "All zones", zones.map(z => [z, z]))));
 }
 
@@ -831,54 +835,74 @@ function nightsPanel(rows) {
   return list;
 }
 
-// per character over the given runs: runs attended / runs of the groups they attended as (a run counts for each group in its gids)
-function playerStats(runs, gid) {
-  const P = Object.create(null);
-  for (const n of runs) for (const a of n.attendees) {
-    const own = a.g || MEMBER[fold(a.name)] || n.gid;
-    if (!a.seen || (gid && own !== gid)) continue;
-    const p = P[a.key] || (P[a.key] = {key: a.key, name: a.name, cls: a.cls, nights: 0, gids: new Set(), ids: new Set(), last: ""});
-    p.nights++; p.gids.add(own); p.ids.add(n.id);
-    if (n.date > p.last) { p.last = n.date; p.name = a.name; p.cls = a.cls; }
-  }
-  return Object.values(P).map(p => { p.of = runs.filter(n => p.ids.has(n.id) || n.gids.some(g => p.gids.has(g))).length; p.pct = p.of ? Math.min(100, Math.round(100 * p.nights / p.of)) : 0; return p; });
+// ---- Players: one raid group, only runs with MIN_RAID+ players, one column per run
+const bigRun = r => present(r) >= MIN_RAID;
+const ZONE_SHORT = {"Onyxia's Lair": "Ony", "Molten Core": "MC", "Blackwing Lair": "BWL", "Zul'Gurub": "ZG", "Ruins of Ahn'Qiraj": "AQ20", "Temple of Ahn'Qiraj": "AQ40", "Naxxramas": "Naxx"};
+function zoneShort(z) {
+  if (!z) return "-";
+  if (ZONE_SHORT[z]) return ZONE_SHORT[z];
+  const w = z.split(/\s+/);
+  return (w.length > 1 && w.map(x => /^[A-Z]/.test(x) ? x[0] : "").join("")) || z.slice(0, 5);
+}
+const shortDay = s => { const d = parseDay(s); return d ? d.toLocaleDateString(undefined, {month: "short", day: "numeric"}) : s; };
+const CELL = {came: ["✓", "c", "Came"], bench: ["B", "b", "Benched"], excused: ["E", "e", "Excused"], noshow: ["N", "n", "No-show"], missed: ["–", "m", "Missed"]};
+const CELL_SRC = {officer: "marked by an officer", roster: "benched on the roster at raid time", rh: "Raid-Helper Bench answer"};
+
+function groupMap() {
+  const groups = new Map();
+  for (const r of RAIDS) gidNames(r).forEach((n, i) => { if (!groups.has(r.gids[i])) groups.set(r.gids[i], n); });
+  for (const e of EVENTS) if (!groups.has(e.gid)) groups.set(e.gid, gidName(e.gid));
+  return groups;
+}
+// the group the Players view shows: the remembered choice, else the group of the most recent qualifying run
+function pickGroup(groups) {
+  let s = F.pg;
+  if (!s) try { s = localStorage.getItem(PG_KEY) || ""; } catch (e) { s = ""; }
+  if (s && groups.has(s)) return s;
+  const r = RAIDS.find(bigRun), g = r && r.gids.find(x => groups.has(x));
+  return g || [...groups.keys()].sort((x, y) => groups.get(x).localeCompare(groups.get(y)))[0] || "";
+}
+function setPG(g) {
+  F.pg = g;
+  try { localStorage.setItem(PG_KEY, g); } catch (e) { /* not remembered */ }
+  render();
 }
 
-// Signed (Raid-Helper answers of events up to today whose sign-ups are loaded) and, per roster member of each night of each group, the run's status
-// (see resolve()): benched / excused / no-show, else missed when unexplained. The roster is the one saved with the run, else the current one.
-function trackStats(runs, gid) {
-  const T = Object.create(null), today = dayStr(new Date());
-  const t = (name, cls) => T[charKey(name)] || (T[charKey(name)] = {name, cls, signed: 0, bench: 0, excused: 0, noshow: 0, missed: 0});
-  const evs = EVENTS.filter(e => e.eventId && e.date <= today && (!gid || e.gid === gid));
-  const first = Object.create(null); // person -> first date they show up in an attendance or a sign-up
+// Signed (Raid-Helper answers of past events of the group whose sign-ups are loaded) and the first day each person shows up in an attendance or a sign-up
+function signedStats(g, runs) {
+  const today = dayStr(new Date()), S = Object.create(null), first = Object.create(null);
   const seenOn = (fam, date) => { if (fam && (!first[fam] || date < first[fam])) first[fam] = date; };
+  const evs = EVENTS.filter(e => e.eventId && e.gid === g && e.date <= today);
   let loaded = 0, failed = 0;
-  for (const ev of EVENTS) if (ev.eventId && (!gid || ev.gid === gid)) {
+  for (const ev of EVENTS) if (ev.eventId && ev.gid === g) {
     const rh = rhOf(ev);
     if (!rh || rh === "loading") { if (rh === null && ev.date <= today) failed++; continue; }
     const en = entriesOf(ev, rh);
     en.forEach(e => seenOn(e.fam, ev.date));
     if (ev.date > today) continue;
     loaded++;
-    for (const e of en) if (e.ch) { const p = t(e.ch.name, e.ch.cls); if (e.kind === "signed" || e.kind === "late") p.signed++; }
+    for (const e of en) if (e.fam && (e.kind === "signed" || e.kind === "late")) S[e.fam] = (S[e.fam] || 0) + 1;
   }
   for (const r of runs) for (const a of r.attendees) if (a.seen > 0) seenOn(famOf(fold(a.name)), r.date);
-  for (const r of runs) {
-    const gs = r.gids.filter(g => !gid || g === gid);
-    if (!gs.length) continue;
-    const counted = new Set();
-    for (const g of gs) {
-      const c = runCtx(g, r, rhBenchOf(g, r.date)), members = membersOf(c);
-      for (const m of members) {
-        const f = famOf(m.k), s = resolve(c, f);
-        counted.add(f);
-        if (s.st === "missed") { if (!m.off && (c.list || (first[f] && r.date >= first[f]))) t(m.name, m.cls).missed++; }
-        else if (MARK_LABEL[s.st]) t(m.name, m.cls)[s.st]++;
-      }
-      for (const m of extraMarked(c, members)) if (!counted.has(famOf(m.k))) { counted.add(famOf(m.k)); t(m.name, m.cls)[c.marks[famOf(m.k)]]++; }
-    }
+  return {S, first, loaded, failed, total: evs.length, evs};
+}
+
+// per run, each person's resolved status (see resolve()) as a member of group g; no entry = not applicable (not in the group then)
+function runCells(g, r, first) {
+  const c = runCtx(g, r, rhBenchOf(g, r.date)), members = membersOf(c), cells = new Map();
+  for (const m of members) {
+    const f = famOf(m.k);
+    if (cells.has(f)) continue;
+    const s = resolve(c, f);
+    if (s.st === "missed" && (m.off || !(c.list || (first[f] && r.date >= first[f])))) continue;
+    cells.set(f, {s, m});
   }
-  return {T, loaded, failed, total: evs.length, evs};
+  for (const m of extraMarked(c, members)) { const f = famOf(m.k); if (!cells.has(f)) cells.set(f, {s: resolve(c, f), m}); }
+  for (const a of r.attendees) {
+    const k = fold(a.name), f = famOf(k);
+    if (a.seen > 0 && (a.g || MEMBER[k] || r.gid) === g && !cells.has(f)) cells.set(f, {s: resolve(c, f), m: {name: a.name, cls: a.cls}});
+  }
+  return cells;
 }
 
 function loadAllRH(evs) {
@@ -886,40 +910,54 @@ function loadAllRH(evs) {
   for (const ev of evs) { if (RH[ev.eventId] === null) delete RH[ev.eventId]; rhEnsure(ev); }
 }
 
-function playersPanel(nights) {
+function playersPanel(g) {
   const q = fold(F.q.trim());
-  const rows = playerStats(nights, F.gid);
-  loadMarks(nights);
-  const tr = trackStats(nights, F.gid), have = new Set(rows.map(p => p.key));
-  for (const [key, x] of Object.entries(tr.T)) if (!have.has(key) && (x.signed || x.bench || x.excused || x.noshow || x.missed))
-    rows.push({key, name: x.name, cls: x.cls, nights: 0, of: 0, pct: 0, last: ""});
-  for (const p of rows) Object.assign(p, {signed: 0, bench: 0, excused: 0, noshow: 0, missed: 0}, tr.T[p.key]);
-  const shown = rows.filter(p => !q || (F.exact ? fold(p.name) === q : fold(p.name).includes(q)));
-  rows.length = 0; rows.push(...shown);
-  const cmp = {pct: (a, b) => a.pct - b.pct || a.nights - b.nights, name: (a, b) => a.name.localeCompare(b.name),
-    nights: (a, b) => a.nights - b.nights, last: (a, b) => a.last.localeCompare(b.last),
-    signed: (a, b) => a.signed - b.signed, bench: (a, b) => a.bench - b.bench, excused: (a, b) => a.excused - b.excused, noshow: (a, b) => a.noshow - b.noshow, missed: (a, b) => a.missed - b.missed}[F.sort];
+  const runs = RAIDS.filter(r => r.gids.includes(g) && bigRun(r) && (!F.zone || r.zone === F.zone));
+  loadMarks(runs);
+  const sg = signedStats(g, RAIDS.filter(r => r.gids.includes(g)));
+  const P = new Map();
+  const cols = runs.map((r, i) => {
+    for (const [f, {s, m}] of runCells(g, r, sg.first)) {
+      let p = P.get(f);
+      if (!p) P.set(f, p = {f, name: m.name, cls: m.cls, key: charKey(m.name), cells: [], came: 0, n: 0, bench: 0, excused: 0, noshow: 0, missed: 0, signed: sg.S[f] || 0});
+      p.cells[i] = s; p.n++;
+      p[s.st === "came" ? "came" : s.st]++;
+    }
+    return r;
+  });
+  const rows = [...P.values()].filter(p => !q || (F.exact ? fold(p.name) === q : fold(p.name).includes(q)));
+  for (const p of rows) p.pct = p.n ? Math.round(100 * p.came / p.n) : 0;
+  const cmp = {name: (a, b) => a.name.localeCompare(b.name), came: (a, b) => a.came - b.came, pct: (a, b) => a.pct - b.pct || a.came - b.came,
+    signed: (a, b) => a.signed - b.signed, bench: (a, b) => a.bench - b.bench, excused: (a, b) => a.excused - b.excused, noshow: (a, b) => a.noshow - b.noshow,
+    missed: (a, b) => a.missed - b.missed}[F.sort] || ((a, b) => a.pct - b.pct);
   rows.sort((a, b) => F.dir * cmp(a, b) || a.name.localeCompare(b.name));
-  const head = (k, t, cls) => el("span", {class: cls || ""}, el("button", {class: "sort" + (F.sort === k ? " on" : ""),
+  const th = (k, t, cls) => el("th", {class: cls || "", scope: "col"}, el("button", {class: "sort" + (F.sort === k ? " on" : ""),
     onclick: () => { F.dir = F.sort === k ? -F.dir : k === "name" ? 1 : -1; F.sort = k; render(); }}, t + (F.sort === k ? (F.dir < 0 ? " ▼" : " ▲") : "")));
-  const list = el("section", {class: "panel"},
-    el("div", {class: "pad", style: "padding-bottom:6px"}, `Covers only the ${nights.length} loaded run${nights.length === 1 ? "" : "s"}`
-      + (full ? "" : " (older runs are not loaded)") + ". Attended = in at least one attendance snapshot; the total counts the runs of the raid groups the player attended (a merged run counts for each of its groups)."),
-    el("div", {class: "pad", style: "padding-top:0;padding-bottom:6px"}, "Signed = answered Signed or Late. Benched / Excused / No-show = runs where the person wasn't there for that reason; everything is counted per run (a mark belongs to one run). Each run takes the first that applies: "
-      + "an officer's mark, attended, bench on the roster at raid time, a Raid-Helper Bench answer, else Missed (a Raid-Helper Absence counts as missed). Runs saved without a roster use the current one, so Missed is only approximate for them."),
-    el("div", {class: "filters", style: "padding-top:0;padding-bottom:8px"},
-      el("span", {class: "small"}, tr.total ? `Sign-ups loaded for ${tr.loaded} of ${tr.total} listed event${tr.total === 1 ? "" : "s"}; Signed is too low, and Benched and Missed may be off, for events not loaded.` + (tr.failed ? ` ${tr.failed} failed.` : "") : "No past raid events yet, so Signed stays empty."),
-      tr.loaded < tr.total ? el("button", {disabled: tr.evs.some(e => rhOf(e) === "loading"), onclick: () => { loadAllRH(tr.evs); render(); }},
-        tr.evs.some(e => rhOf(e) === "loading") ? `Loading… ${tr.evs.filter(e => rhOf(e) === "loading").length} left` : "Load sign-ups for all listed events") : null),
-    el("div", {class: "prow hd"}, head("name", "Player", "nmh"), head("nights", "Runs"), head("pct", "%"), head("signed", "Signed"), head("bench", "Benched"), head("excused", "Excused"), head("noshow", "No-show"), head("missed", "Missed"), head("last", "Last run", "ls")));
-  for (const p of rows) list.append(el("div", {class: "prow"},
-    el("span", {class: "nmw"}, el("a", {class: "nm", style: `color:var(--${p.cls})`, href: "armory.html#c=" + encodeURIComponent(p.key), title: p.name}, p.name),
-      el("a", {class: "small", style: "flex:none", href: "loot.html#m=" + encodeURIComponent(p.name), title: "Loot this character got"}, "loot")),
-    el("span", {class: "num"}, `${p.nights} / ${p.of}`), el("span", {class: p.pct >= 80 ? "ok" : p.pct > 0 ? "warn" : "mute"}, `${p.pct}%`),
-    el("span", {class: "num"}, tr.loaded ? p.signed : "-"), el("span", {class: "num"}, p.bench), el("span", {class: "num"}, p.excused), el("span", {class: "num"}, p.noshow),
-    el("span", {class: p.missed ? "warn" : "num"}, p.missed), el("span", {class: "ls"}, p.last ? dayText(p.last) : "-")));
-  if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"}, "No player matches."));
-  return list;
+  const shown = F.older ? cols.length : Math.min(cols.length, RUN_COLS);
+  const tip = (r, s) => `${CELL[s.st][2]}${s.src ? " (" + CELL_SRC[s.src] + ")" : ""} - ${r.zone || "raid"}, ${dayText(r.date)}`;
+  const grid = el("table", {class: "pgrid"},
+    el("thead", {}, el("tr", {}, th("name", "Player", "pn"), th("came", "Runs"), th("pct", "%"), th("bench", "Benched"), th("excused", "Excused"), th("noshow", "No-show"),
+      th("missed", "Missed"), th("signed", "Signed"),
+      cols.slice(0, shown).map(r => el("th", {class: "pr", scope: "col"}, el("button", {class: "sort", title: `${r.zone || "Raid"} - ${dayText(r.date)} (open the run)`, onclick: () => open(r.id)},
+        `${shortDay(r.date)} · ${zoneShort(r.zone)}`))))),
+    el("tbody", {}, rows.map(p => el("tr", {},
+      el("td", {class: "pn"}, el("a", {class: "nm", style: `color:var(--${p.cls})`, href: "armory.html#c=" + encodeURIComponent(p.key), title: p.name}, p.name)),
+      el("td", {}, `${p.came} / ${p.n}`), el("td", {class: p.pct >= 80 ? "ok" : p.pct > 0 ? "warn" : "mute"}, p.n ? `${p.pct}%` : "-"),
+      el("td", {}, p.bench), el("td", {}, p.excused), el("td", {}, p.noshow), el("td", {class: p.missed ? "warn" : ""}, p.missed), el("td", {}, sg.loaded ? p.signed : "-"),
+      cols.slice(0, shown).map((r, i) => { const s = p.cells[i];
+        return s ? el("td", {class: "pc", title: tip(r, s), onclick: () => open(r.id)}, el("span", {class: "pm " + CELL[s.st][1]}, CELL[s.st][0])) : el("td", {class: "pc na"}); })))));
+  const status = sg.total ? `Sign-ups loaded for ${sg.loaded} of ${sg.total} listed event${sg.total === 1 ? "" : "s"}; Signed, Benched and Missed may be off for events not loaded.` + (sg.failed ? ` ${sg.failed} failed.` : "") : "No past raid events yet, so Signed stays empty.";
+  const busy = sg.evs.some(e => rhOf(e) === "loading");
+  return el("section", {class: "panel"},
+    el("div", {class: "pad small", style: "padding-bottom:4px"}, `Counting raids with ${MIN_RAID}+ players only (${runs.length} run${runs.length === 1 ? "" : "s"}). 10-man runs are left out.` + (full ? "" : " Older runs are not loaded.")),
+    el("div", {class: "pad small", style: "padding-top:0;padding-bottom:4px"}, "Each cell is the status in that run: ✓ came, B benched, E excused, N no-show, – missed, blank = not in the group then. "
+      + "First that applies: officer mark, attended, roster bench, Raid-Helper Bench, else missed. Runs saved without a roster use the current one (Missed is approximate there). Signed = Raid-Helper Signed or Late answers."),
+    el("div", {class: "filters", style: "padding-top:0;padding-bottom:8px"}, el("span", {class: "small"}, status),
+      sg.loaded < sg.total ? el("button", {disabled: busy, onclick: () => { loadAllRH(sg.evs); render(); }},
+        busy ? `Loading… ${sg.evs.filter(e => rhOf(e) === "loading").length} left` : "Load sign-ups for all listed events") : null,
+      cols.length > RUN_COLS ? el("button", {onclick: () => { F.older = !F.older; render(); }}, F.older ? `Show only the latest ${RUN_COLS} runs` : `Show older runs (${cols.length - RUN_COLS} more)`) : null),
+    !runs.length ? el("div", {class: "msg", style: "margin:24px auto"}, `No raid with ${MIN_RAID}+ players for this group yet.`)
+      : rows.length ? el("div", {class: "pgs"}, grid) : el("div", {class: "msg", style: "margin:24px auto"}, "No player matches."));
 }
 
 function renderList() {
@@ -937,7 +975,7 @@ function renderList() {
       parts.push(calPanel());
       $("#count").textContent = `${calEvents().length} event${calEvents().length === 1 ? "" : "s"}`;
     } else if (F.view === "players") {
-      parts.push(playersPanel(RAIDS.filter(r => (!F.gid || r.gids.includes(F.gid)) && (!F.zone || r.zone === F.zone))));
+      parts.push(playersPanel(curPG));
     } else parts.push(nightsPanel(rows));
     parts.push(el("div", {class: "foot"}, full ? el("span", {class: "small"}, "That's every recorded run.")
       : el("button", {disabled: loading, onclick: loadMore}, loading ? "Loading…" : `Load ${PAGE} older`)));
