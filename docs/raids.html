@@ -45,7 +45,7 @@ main{max-width:1040px;margin:0 auto;padding:16px}
 .row .zn,.row .bs,.row .at{color:var(--muted)}
 .row .bs,.row .at{font-variant-numeric:tabular-nums}
 .row .wl{text-align:center}
-.prow{display:grid;grid-template-columns:minmax(0,2fr) 80px 56px 64px 70px 64px 130px;gap:10px;align-items:baseline;padding:6px 14px;border-top:1px solid #20242d}
+.prow{display:grid;grid-template-columns:minmax(0,2fr) 76px 52px 58px 66px 66px 66px 58px 118px;gap:10px;align-items:baseline;padding:6px 14px;border-top:1px solid #20242d}
 .prow.hd{color:var(--muted);font-size:12px;border-top:none}
 .prow .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .prow .num,.prow .ls{font-variant-numeric:tabular-nums;color:var(--muted)}
@@ -76,7 +76,15 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
 .tag{font-size:11px;padding:0 6px;border-radius:999px;border:1px solid var(--line);white-space:nowrap;display:inline-block}
 .tag.need{color:var(--ok);border-color:#2f6b40}.tag.off{color:var(--accent);border-color:#3d5687}
 .tag.minor{color:#6cc4ff;border-color:#2f6b8a}.tag.pass{color:var(--muted);border-color:var(--line)}
-.tag.de{color:#d29bff;border-color:#5a3d7a}.tag.wait{color:var(--warn);border-color:#6b4a23}
+.tag.de{color:#d29bff;border-color:#5a3d7a}.tag.wait{color:var(--warn);border-color:#6b4a23}.tag.noshow{color:var(--danger);border-color:#6b2f2f}
+.mlist{min-width:0}
+.mrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:3px 0;min-width:0}
+.mrow .nm{flex:1 1 150px;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick{display:flex;flex-wrap:wrap;gap:3px;flex:0 1 auto}
+.pick button{padding:2px 8px;font-size:12px;min-height:28px}
+.pick button.on{border-color:var(--gold);color:var(--gold)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2b1e1e;border:1px solid #6b2f2f;color:#ffd0cc;padding:8px 14px;border-radius:8px;display:none;z-index:50;max-width:90vw}
+#toast.info{background:#1e2b22;border-color:#2f6b40;color:#d4f5dc}
 .night{padding:8px 14px 10px;border-top:1px solid #20242d}
 .night .nh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px}
 .night .nh b{font-weight:600}
@@ -115,7 +123,8 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
   .row.hd{display:none}
   .row .grp,.row .zn{grid-column:1/-1}
   .row .dt{grid-column:1;grid-row:1}.row .bs{grid-column:2;grid-row:1}.row .at{grid-column:3;grid-row:1}.row .wl{grid-column:4;grid-row:1}
-  .prow{grid-template-columns:repeat(5,minmax(0,1fr));row-gap:2px}
+  .prow{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:2px}
+  .pick button{min-height:38px;padding:4px 11px;font-size:13px}
   .prow .nmw,.prow .nmh{grid-column:1/-1}
   .prow .ls{grid-column:1/-1}
   .prow.hd .ls{display:none}
@@ -139,6 +148,7 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
   <span class="spacer"></span>
 </header>
 <main id="app"><div class="msg">Loading…</div></main>
+<div id="toast"></div>
 
 <script type="module">
 // Public, view-only raid runs. An officer's Hysteria Helper uploads one document per instance run to Firestore
@@ -147,12 +157,17 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
 // Loot (by award ids, else by time) and consumables (consumes/{charKey}_{YYYYMMDD}) are joined on the detail page.
 // Sign-ups: raidEvents/{gid}_{date} (made by the bot) point at a Raid-Helper event; its public API gives who answered what
 // (never read or kept: user ids). Nicknames are matched to characters by matchNick(). Missed/benched are approximate (see the Players note).
+// Officer marks: runMarks/{run id} = {marks: {character: "bench"|"excused"|"noshow"}, rev, by, at}, public to read, written by an unlocked officer
+// (one transaction with its audit entry). A raid document may carry roster: {gid: {m: [names], b: [bench names]}} (the roster at raid time).
+// A person's status per run, strongest first: officer mark, bench on the roster at raid time, Raid-Helper Bench answer, attended, missed.
 // cleanRaid() is the one place that knows the document shape; nightOf() is the one place that knows what a "night" is.
 import { firebaseConfig } from "./firebase-config.js";
 import { WEAKER } from "./armory-data.js?v=3";
 import { itemAnchor } from "./items.js?v=2";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, collection, query, orderBy, limit, startAfter, where, documentId, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, query, orderBy, limit, startAfter, where, documentId, getDocs, doc, getDoc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { officerAccess } from "./officer.js?v=2";
+import { auditEntry, auditRef } from "./audit.js";
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -178,6 +193,8 @@ const AWARDS_MAX = 100, AWARD_CHUNK = 30, AWARD_PAR = 3;
 const RH_RE = /^\d{15,22}$/, RH_TTL = 10 * 60e3, RH_OLD_TTL = 7 * 864e5, RH_PAR = 2, RH_GAP = 300;
 const DISCORD_RE = /^https:\/\/(discord\.com|ptb\.discord\.com|canary\.discord\.com)\/channels\/\d+\/\d+\/\d+$/;
 const ROLES = ["Tanks", "Healers", "Melee", "Ranged"];
+const MARK_VALUES = ["bench", "excused", "noshow"], MARKS_MAX = 80, MARK_PAR = 2, MARK_CHUNK = 30;
+const MARK_LABEL = {bench: "Benched", excused: "Excused", noshow: "No-show"}, MARK_CLASS = {bench: "off", excused: "de", noshow: "noshow"};
 const OTHER_REASONS = new Set(["disenchant", "bank"]);
 
 let db = null, preview = false, RAIDS = [], lastDoc = null, full = false, err = "", loading = false, loaded = false, warned = false;
@@ -191,6 +208,9 @@ let EVENTS = [], RH = Object.create(null), RHP = Object.create(null); // raidEve
 let ROSTER = Object.create(null), RCHAR = Object.create(null); // gid -> [{name, k, cls, bench}]; folded name -> {name, cls} (rosters/main)
 let CHAR = Object.create(null), DISC = Object.create(null); // folded name -> {n, c, m}; folded Discord name -> [folded names] (guild/roster)
 let eventsLoaded = false, rhPause = 0, ALL = []; // raidEvents fetched; no Raid-Helper requests before this time (429); events the load-all button wants
+let MARKS = Object.create(null), PMARKS = Object.create(null), PMFAIL = new Set(), PAUDIT = []; // run id -> "loading" | {marks, rev} | null (failed); preview store, failing names, audit texts
+const SAVING = new Set(); // "runId|person" being saved
+let officer = false, access = null, markTimer = 0, MARKS_OK = null; // MARKS_OK: a runMarks read worked (true) / was denied (false) / not tried
 const OPEN = new Set(); // calendar events that are expanded
 const F = {exact: false, gid: "", zone: "", q: "", view: "nights", sort: "pct", dir: -1};
 
@@ -210,6 +230,15 @@ const int = (v, max = 1e6) => Number.isFinite(Number(v)) && v !== null && v !== 
 const has = v => v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v));
 const str = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
 const stamp = v => { const t = int(v, 4e9); return t > 1e9 ? t : 0; };
+// a character name that may be stored in a mark or roster snapshot, else ""
+const validName = v => { const n = typeof v === "string" ? v.trim() : ""; return n.length >= 1 && n.length <= 40 && !/[\u0000-\u001f\u007f-\u009f]/.test(n) ? n : ""; };
+// runMarks document -> {marks: name -> value (null-prototype), rev}; anything unusable is left out
+function cleanMarks(d) {
+  const marks = Object.create(null);
+  if (d && typeof d === "object" && d.marks && typeof d.marks === "object")
+    for (const [n, v] of Object.entries(d.marks).slice(0, MARKS_MAX)) if (validName(n) === n && MARK_VALUES.includes(v)) marks[n] = v;
+  return {marks, rev: d && typeof d === "object" ? int(d.rev, 1e9) : 0};
+}
 
 // "YYYY-MM-DD" -> local Date, or null when it is not a real calendar day
 const parseDay = s => {
@@ -255,8 +284,19 @@ function cleanRaid(id, d) {
   for (const a of attendees) if (!gids.includes(a.g)) a.g = "";
   const awards = Array.isArray(d.awards) ? [...new Set(d.awards.filter(x => typeof x === "string" && AWARD_RE.test(x)))].slice(0, AWARDS_MAX) : null;
   const zk = str(d.zk, 16);
+  let roster = null;
+  if (d.roster && typeof d.roster === "object") for (const g of gids) {
+    const x = d.roster[g];
+    if (!x || typeof x !== "object") continue;
+    const list = [], seenK = new Set();
+    for (const [src, bench] of [[x.b, true], [x.m, false]]) for (const n of Array.isArray(src) ? src.slice(0, 100) : []) {
+      const name = validName(n), k = fold(name);
+      if (name && !seenK.has(k)) { seenK.add(k); list.push({name, k, bench}); }
+    }
+    if (list.length) (roster || (roster = Object.create(null)))[g] = list;
+  }
   return {id, date, gid, gids, zk: /^[a-z0-9]{1,16}$/.test(zk) ? zk : "", group: str(d.group, 60), zone: str(d.zone, 60), start: stamp(d.start), end: stamp(d.end),
-    bosses, attendees, snapshots, awards, wcl, rev: int(d.rev, 1e9)};
+    bosses, attendees, snapshots, awards, wcl, roster, rev: int(d.rev, 1e9)};
 }
 
 // one loot award (see loot.html); null when unusable
@@ -576,6 +616,157 @@ async function loadCons(r) {
   if (selectedId() === r.id) render();
 }
 
+function toast(msg, info) {
+  const t = $("#toast"); t.textContent = msg; t.className = info ? "info" : ""; t.style.display = "block";
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 3500);
+}
+
+// ---- officer marks
+// marks of the given runs: one getDoc for a single run, else documentId "in" queries of MARK_CHUNK; a failed read leaves null (no marks, one warning)
+function loadMarks(runs) {
+  const ids = [...new Set(runs.map(x => x.id))].filter(id => ID_RE.test(id) && !(id in MARKS));
+  if (!ids.length) return;
+  for (const id of ids) MARKS[id] = "loading";
+  if (preview) { for (const id of ids) MARKS[id] = cleanMarks(PMARKS[id]); return; }
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += MARK_CHUNK) chunks.push(ids.slice(i, i + MARK_CHUNK));
+  let next = 0;
+  const worker = async () => {
+    while (next < chunks.length) {
+      const c = chunks[next++], got = new Map();
+      let ok = true;
+      try {
+        if (c.length === 1) { const s = await getDoc(doc(db, "runMarks", c[0])); if (s.exists()) got.set(s.id, s.data()); }
+        else for (const d of (await getDocs(query(collection(db, "runMarks"), where(documentId(), "in", c)))).docs) got.set(d.id, d.data());
+        MARKS_OK = true;
+      } catch (e) { warn(e); ok = false; if (e && e.code === "permission-denied" && MARKS_OK !== true) MARKS_OK = false; }
+      for (const id of c) MARKS[id] = ok ? cleanMarks(got.get(id)) : null;
+    }
+  };
+  Promise.all(Array.from({length: Math.min(MARK_PAR, chunks.length)}, worker)).then(() => { clearTimeout(markTimer); markTimer = setTimeout(rerender, 60); });
+}
+
+// what decides a person's status on one run (as a member of group g): who attended it, its officer marks (by person), its roster snapshot, Raid-Helper bench
+function runCtx(g, r, rhBench) {
+  const came = new Set(), marks = Object.create(null), mname = Object.create(null);
+  for (const a of r.attendees) if (a.seen > 0) came.add(famOf(fold(a.name)));
+  const m = MARKS[r.id];
+  if (m && m !== "loading") for (const [n, v] of Object.entries(m.marks)) { const f = famOf(fold(n)); if (!(f in marks)) { marks[f] = v; mname[f] = n; } }
+  const list = r.roster && r.roster[g] ? r.roster[g] : null;
+  return {g, came, marks, mname, rhBench, list, snapB: new Set(list ? list.filter(x => x.bench).map(x => famOf(x.k)) : [])};
+}
+// {st: bench | excused | noshow | came | missed, src: officer | roster | rh}
+function resolve(c, f) {
+  if (f in c.marks) return {st: c.marks[f], src: "officer"};
+  if (c.came.has(f)) return {st: "came", src: ""};
+  if (c.snapB.has(f)) return {st: "bench", src: "roster"};
+  if (c.rhBench.has(f)) return {st: "bench", src: "rh"};
+  return {st: "missed", src: ""};
+}
+// the group's members for that run: the roster at raid time when the run has it, else the current roster (its bench slots are "off": never counted as missed)
+function membersOf(c) {
+  if (c.list) return c.list.map(m => ({name: m.name, k: m.k, cls: (charInfo(m.k) || {cls: "Unknown"}).cls, off: false}));
+  return (ROSTER[c.g] || []).map(m => ({name: m.name, k: m.k, cls: m.cls, off: m.bench}));
+}
+// people with an officer mark on this run who aren't among the members
+const extraMarked = (c, members) => {
+  const have = new Set(members.map(m => famOf(m.k)));
+  return Object.keys(c.marks).filter(f => !have.has(f)).map(f => ({name: c.mname[f], k: fold(c.mname[f]), cls: (charInfo(fold(c.mname[f])) || {cls: "Unknown"}).cls, off: false}));
+};
+const rhBenchOf = (g, date) => {
+  const s = new Set();
+  for (const ev of EVENTS) if (ev.gid === g && ev.date === date) { const rh = rhOf(ev); if (rh && rh !== "loading") for (const e of entriesOf(ev, rh)) if (e.kind === "bench" && e.fam && !e.weak) s.add(e.fam); }
+  return s;
+};
+
+function statusTag(s) {
+  if (!MARK_LABEL[s.st]) return null;
+  const title = s.src === "officer" ? "Marked by an officer" : s.src === "roster" ? "Benched on the roster at raid time" : "Answered Bench on Raid-Helper";
+  return [el("span", {class: "tag " + MARK_CLASS[s.st], title}, MARK_LABEL[s.st]), s.src === "officer" ? null : el("span", {class: "small"}, s.src === "roster" ? "roster" : "Raid-Helper")];
+}
+
+const markOf = (id, f) => { const m = MARKS[id]; if (!m || m === "loading") return null; for (const [n, v] of Object.entries(m.marks)) if (famOf(fold(n)) === f) return {name: n, v}; return null; };
+function picker(r, name) {
+  const f = famOf(fold(name)), own = markOf(r.id, f), busy = SAVING.has(r.id + "|" + f) || MARKS[r.id] === "loading";
+  const b = (v, t) => el("button", {class: own && own.v === v ? "on" : "", disabled: busy, "aria-pressed": String(!!own && own.v === v), onclick: () => { if (!own || own.v !== v) markAction(r, name, v); }}, t);
+  return el("span", {class: "pick", role: "group", "aria-label": "Mark " + name}, MARK_VALUES.map(v => b(v, MARK_LABEL[v])),
+    own ? el("button", {disabled: busy, title: "Remove the mark", onclick: () => markAction(r, name, null)}, "Clear") : null);
+}
+// one person in a comparison list: name, status tag, and for an unlocked officer the picker
+function markRow(r, name, cls, s, extra) {
+  return el("div", {class: "mrow"}, nameLink(name, charKey(name), cls), extra ? el("span", {class: "small"}, extra) : null, statusTag(s), officer && MARKS_OK ? picker(r, name) : null);
+}
+
+// the marks left after setting (v) or clearing (null) one person's mark; the person's other characters' entries go too (listed in replaced)
+function nextMarks(cur, name, f, v) {
+  const gone = Object.keys(cur).filter(n => famOf(fold(n)) === f), e = Object.entries(cur).filter(([n]) => famOf(fold(n)) !== f);
+  if (v) e.push([name, v]);
+  if (e.length > MARKS_MAX) throw new Error("Too many marks on this run");
+  return {marks: Object.fromEntries(e), replaced: gone.filter(n => n !== name)};
+}
+const markText = (r, name, v, replaced) => {
+  const what = [r.zone, r.date].filter(Boolean).join(" ");
+  return (v ? `Marked ${name} as ${v === "noshow" ? "a no-show" : v === "bench" ? "benched" : "excused"} for ${what}` : `Cleared the mark of ${name} for ${what}`)
+    + (replaced && replaced.length ? ` (replaced: ${replaced.join(", ")})` : "");
+};
+async function realSave(r, name, f, v) {
+  const uid = access && access.uid();
+  if (!uid) throw new Error("Not signed in: unlock as an officer first");
+  const ref = doc(db, "runMarks", r.id);
+  let out = null;
+  await runTransaction(db, async tx => {
+    const s = await tx.get(ref), cur = cleanMarks(s.exists() ? s.data() : null);
+    const {marks, replaced} = nextMarks(cur.marks, name, f, v), rev = cur.rev + 1;
+    const gid = r.gids.find(g => g.length <= 20);
+    tx.set(ref, {marks, rev, by: uid, at: serverTimestamp()});
+    tx.set(auditRef(db), auditEntry(access, "raids", v ? "mark_run" : "clear_mark", markText(r, name, v, replaced), gid ? {gid} : {}));
+    out = {marks: cleanMarks({marks}).marks, rev};
+  });
+  return out;
+}
+// preview: same shape, kept in memory
+async function previewSave(r, name, f, v) {
+  await new Promise(res => setTimeout(res, 60));
+  if (PMFAIL.has(fold(name))) throw Object.assign(new Error("preview: save failed"), {code: "unavailable"});
+  const cur = cleanMarks(PMARKS[r.id]);
+  const n = nextMarks(cur.marks, name, f, v);
+  PMARKS[r.id] = {marks: n.marks, rev: cur.rev + 1};
+  PAUDIT.push(markText(r, name, v, n.replaced));
+  return cleanMarks(PMARKS[r.id]);
+}
+function setLocal(id, f, name, v) {
+  if (!MARKS[id] || MARKS[id] === "loading") MARKS[id] = cleanMarks(null);
+  const m = MARKS[id].marks;
+  for (const n of Object.keys(m)) if (famOf(fold(n)) === f) delete m[n];
+  if (v) m[name] = v;
+}
+// optimistic: shows the mark at once, rolls back (and says so) when the save fails; one save per person at a time
+async function markAction(r, name, val) {
+  const nm = validName(name), v = val === null ? null : MARK_VALUES.includes(val) ? val : undefined;
+  if (!officer || !MARKS_OK || !nm || v === undefined || !ID_RE.test(r.id) || MARKS[r.id] === "loading") return;
+  const f = famOf(fold(nm)), sk = r.id + "|" + f;
+  if (SAVING.has(sk)) return;
+  const old = markOf(r.id, f);
+  if ((!old && !v) || (old && old.v === v)) return;
+  setLocal(r.id, f, nm, v);
+  SAVING.add(sk); render();
+  try {
+    const saved = await (preview ? previewSave(r, nm, f, v) : realSave(r, nm, f, v));
+    if (saved) {
+      if ([...SAVING].some(k => k !== sk && k.startsWith(r.id + "|"))) { // another save on this run is in flight: take only this person's entry
+        const e = Object.entries(saved.marks).find(([n]) => famOf(fold(n)) === f);
+        setLocal(r.id, f, e ? e[0] : nm, e ? e[1] : null);
+        MARKS[r.id].rev = Math.max(MARKS[r.id].rev, saved.rev);
+      } else MARKS[r.id] = saved;
+    }
+  } catch (e) {
+    warn(e);
+    setLocal(r.id, f, old ? old.name : nm, old ? old.v : null);
+    toast(e && e.code === "permission-denied" ? "Not allowed: unlock as an officer, and check the Firestore rules are published" : "Not saved: " + ((e && e.message) || e));
+  }
+  SAVING.delete(sk); render();
+}
+
 // ---- routing
 const hashMatch = key => { const m = new RegExp("^#" + key + "=(.*)$").exec(location.hash); if (!m) return null; try { return decodeURIComponent(m[1]); } catch (e) { return ""; } };
 const selectedId = () => hashMatch("r");
@@ -653,12 +844,12 @@ function playerStats(runs, gid) {
   return Object.values(P).map(p => { p.of = runs.filter(n => p.ids.has(n.id) || n.gids.some(g => p.gids.has(g))).length; p.pct = p.of ? Math.min(100, Math.round(100 * p.nights / p.of)) : 0; return p; });
 }
 
-// Signed / benched (Raid-Helper answers of events up to today whose sign-ups are loaded) and missed (runs where a non-bench member of the
-// group's current roster, nor another character of the same person, attended and wasn't benched) per character
+// Signed (Raid-Helper answers of events up to today whose sign-ups are loaded) and, per roster member of each night of each group, the run's status
+// (see resolve()): benched / excused / no-show, else missed when unexplained. The roster is the one saved with the run, else the current one.
 function trackStats(runs, gid) {
   const T = Object.create(null), today = dayStr(new Date());
-  const t = (name, cls) => T[charKey(name)] || (T[charKey(name)] = {name, cls, signed: 0, bench: 0, missed: 0});
-  const evs = EVENTS.filter(e => e.eventId && e.date <= today && (!gid || e.gid === gid)), by = Object.create(null);
+  const t = (name, cls) => T[charKey(name)] || (T[charKey(name)] = {name, cls, signed: 0, bench: 0, excused: 0, noshow: 0, missed: 0});
+  const evs = EVENTS.filter(e => e.eventId && e.date <= today && (!gid || e.gid === gid));
   const first = Object.create(null); // person -> first date they show up in an attendance or a sign-up
   const seenOn = (fam, date) => { if (fam && (!first[fam] || date < first[fam])) first[fam] = date; };
   let loaded = 0, failed = 0;
@@ -668,20 +859,23 @@ function trackStats(runs, gid) {
     const en = entriesOf(ev, rh);
     en.forEach(e => seenOn(e.fam, ev.date));
     if (ev.date > today) continue;
-    loaded++; by[ev.id] = en;
-    for (const e of en) if (e.ch) { const p = t(e.ch.name, e.ch.cls); if (e.kind === "signed" || e.kind === "late") p.signed++; else if (e.kind === "bench") p.bench++; }
+    loaded++;
+    for (const e of en) if (e.ch) { const p = t(e.ch.name, e.ch.cls); if (e.kind === "signed" || e.kind === "late") p.signed++; }
   }
   for (const r of runs) for (const a of r.attendees) if (a.seen > 0) seenOn(famOf(fold(a.name)), r.date);
-  const nights = Object.create(null);
-  for (const r of runs) for (const g of r.gids) if (!gid || g === gid) {
-    const n = nights[g + "_" + r.date] || (nights[g + "_" + r.date] = {g, date: r.date, came: new Set()});
-    for (const a of r.attendees) if (a.seen > 0) n.came.add(famOf(fold(a.name)));
-  }
-  for (const [id, n] of Object.entries(nights)) {
-    const benched = new Set((by[id] || []).filter(e => e.kind === "bench" && e.fam && !e.weak).map(e => e.fam));
-    for (const m of ROSTER[n.g] || []) {
-      const f = famOf(m.k);
-      if (!m.bench && first[f] && n.date >= first[f] && !n.came.has(f) && !benched.has(f)) t(m.name, m.cls).missed++;
+  for (const r of runs) {
+    const gs = r.gids.filter(g => !gid || g === gid);
+    if (!gs.length) continue;
+    const counted = new Set();
+    for (const g of gs) {
+      const c = runCtx(g, r, rhBenchOf(g, r.date)), members = membersOf(c);
+      for (const m of members) {
+        const f = famOf(m.k), s = resolve(c, f);
+        counted.add(f);
+        if (s.st === "missed") { if (!m.off && (c.list || (first[f] && r.date >= first[f]))) t(m.name, m.cls).missed++; }
+        else if (MARK_LABEL[s.st]) t(m.name, m.cls)[s.st]++;
+      }
+      for (const m of extraMarked(c, members)) if (!counted.has(famOf(m.k))) { counted.add(famOf(m.k)); t(m.name, m.cls)[c.marks[famOf(m.k)]]++; }
     }
   }
   return {T, loaded, failed, total: evs.length, evs};
@@ -695,33 +889,34 @@ function loadAllRH(evs) {
 function playersPanel(nights) {
   const q = fold(F.q.trim());
   const rows = playerStats(nights, F.gid);
+  loadMarks(nights);
   const tr = trackStats(nights, F.gid), have = new Set(rows.map(p => p.key));
-  for (const [key, x] of Object.entries(tr.T)) if (!have.has(key) && (x.signed || x.bench || x.missed))
+  for (const [key, x] of Object.entries(tr.T)) if (!have.has(key) && (x.signed || x.bench || x.excused || x.noshow || x.missed))
     rows.push({key, name: x.name, cls: x.cls, nights: 0, of: 0, pct: 0, last: ""});
-  for (const p of rows) Object.assign(p, tr.T[p.key] ? {signed: tr.T[p.key].signed, bench: tr.T[p.key].bench, missed: tr.T[p.key].missed} : {signed: 0, bench: 0, missed: 0});
+  for (const p of rows) Object.assign(p, {signed: 0, bench: 0, excused: 0, noshow: 0, missed: 0}, tr.T[p.key]);
   const shown = rows.filter(p => !q || (F.exact ? fold(p.name) === q : fold(p.name).includes(q)));
   rows.length = 0; rows.push(...shown);
   const cmp = {pct: (a, b) => a.pct - b.pct || a.nights - b.nights, name: (a, b) => a.name.localeCompare(b.name),
     nights: (a, b) => a.nights - b.nights, last: (a, b) => a.last.localeCompare(b.last),
-    signed: (a, b) => a.signed - b.signed, bench: (a, b) => a.bench - b.bench, missed: (a, b) => a.missed - b.missed}[F.sort];
+    signed: (a, b) => a.signed - b.signed, bench: (a, b) => a.bench - b.bench, excused: (a, b) => a.excused - b.excused, noshow: (a, b) => a.noshow - b.noshow, missed: (a, b) => a.missed - b.missed}[F.sort];
   rows.sort((a, b) => F.dir * cmp(a, b) || a.name.localeCompare(b.name));
   const head = (k, t, cls) => el("span", {class: cls || ""}, el("button", {class: "sort" + (F.sort === k ? " on" : ""),
     onclick: () => { F.dir = F.sort === k ? -F.dir : k === "name" ? 1 : -1; F.sort = k; render(); }}, t + (F.sort === k ? (F.dir < 0 ? " ▼" : " ▲") : "")));
   const list = el("section", {class: "panel"},
     el("div", {class: "pad", style: "padding-bottom:6px"}, `Covers only the ${nights.length} loaded run${nights.length === 1 ? "" : "s"}`
       + (full ? "" : " (older runs are not loaded)") + ". Attended = in at least one attendance snapshot; the total counts the runs of the raid groups the player attended (a merged run counts for each of its groups)."),
-    el("div", {class: "pad", style: "padding-top:0;padding-bottom:6px"}, "Signed = answered Signed or Late. Benched = answered Bench. Missed = runs, from the person's first run or sign-up on, where a non-bench member of the group's current roster "
-      + "(or another character of the same person) wasn't there and wasn't benched; an Absence answer counts as missed. It uses the current roster, so it's only approximate for older runs."),
+    el("div", {class: "pad", style: "padding-top:0;padding-bottom:6px"}, "Signed = answered Signed or Late. Benched / Excused / No-show = runs where the person wasn't there for that reason; everything is counted per run (a mark belongs to one run). Each run takes the first that applies: "
+      + "an officer's mark, attended, bench on the roster at raid time, a Raid-Helper Bench answer, else Missed (a Raid-Helper Absence counts as missed). Runs saved without a roster use the current one, so Missed is only approximate for them."),
     el("div", {class: "filters", style: "padding-top:0;padding-bottom:8px"},
-      el("span", {class: "small"}, tr.total ? `Sign-ups loaded for ${tr.loaded} of ${tr.total} listed event${tr.total === 1 ? "" : "s"}; Signed and Benched are too low, and Missed may be too high, for events not loaded.` + (tr.failed ? ` ${tr.failed} failed.` : "") : "No past raid events yet, so Signed and Benched stay empty."),
+      el("span", {class: "small"}, tr.total ? `Sign-ups loaded for ${tr.loaded} of ${tr.total} listed event${tr.total === 1 ? "" : "s"}; Signed is too low, and Benched and Missed may be off, for events not loaded.` + (tr.failed ? ` ${tr.failed} failed.` : "") : "No past raid events yet, so Signed stays empty."),
       tr.loaded < tr.total ? el("button", {disabled: tr.evs.some(e => rhOf(e) === "loading"), onclick: () => { loadAllRH(tr.evs); render(); }},
         tr.evs.some(e => rhOf(e) === "loading") ? `Loading… ${tr.evs.filter(e => rhOf(e) === "loading").length} left` : "Load sign-ups for all listed events") : null),
-    el("div", {class: "prow hd"}, head("name", "Player", "nmh"), head("nights", "Runs"), head("pct", "%"), head("signed", "Signed"), head("bench", "Benched"), head("missed", "Missed"), head("last", "Last run", "ls")));
+    el("div", {class: "prow hd"}, head("name", "Player", "nmh"), head("nights", "Runs"), head("pct", "%"), head("signed", "Signed"), head("bench", "Benched"), head("excused", "Excused"), head("noshow", "No-show"), head("missed", "Missed"), head("last", "Last run", "ls")));
   for (const p of rows) list.append(el("div", {class: "prow"},
     el("span", {class: "nmw"}, el("a", {class: "nm", style: `color:var(--${p.cls})`, href: "armory.html#c=" + encodeURIComponent(p.key), title: p.name}, p.name),
       el("a", {class: "small", style: "flex:none", href: "loot.html#m=" + encodeURIComponent(p.name), title: "Loot this character got"}, "loot")),
     el("span", {class: "num"}, `${p.nights} / ${p.of}`), el("span", {class: p.pct >= 80 ? "ok" : p.pct > 0 ? "warn" : "mute"}, `${p.pct}%`),
-    el("span", {class: "num"}, tr.loaded ? p.signed : "-"), el("span", {class: "num"}, tr.loaded ? p.bench : "-"),
+    el("span", {class: "num"}, tr.loaded ? p.signed : "-"), el("span", {class: "num"}, p.bench), el("span", {class: "num"}, p.excused), el("span", {class: "num"}, p.noshow),
     el("span", {class: p.missed ? "warn" : "num"}, p.missed), el("span", {class: "ls"}, p.last ? dayText(p.last) : "-")));
   if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"}, "No player matches."));
   return list;
@@ -963,12 +1158,39 @@ function signupsSection(r) {
     const chips = list => list.length ? list.map(([n, cls, extra, nick]) => el("span", {class: "chip", title: nick || n, style: `color:var(--${cls})`}, n, extra ? el("span", {class: "small", style: "margin-left:4px"}, extra) : null)) : el("span", {class: "mute"}, "-");
     const row = (label, list) => el("div", {class: "cg"}, el("span", {class: "gl"}, `${label} (${list.length})`), el("span", {class: "chips"}, chips(list)));
     const mk = e => [nm(e), e.ch.cls, came.has(e.fam) && (e.kind === "bench" || e.kind === "absent") ? "came" : "", e.nick];
+    const c = runCtx(ev.gid, r, rhBenchOf(ev.gid, r.date));
+    const mrows = (label, list) => el("div", {class: "cg"}, el("span", {class: "gl"}, `${label} (${list.length})`),
+      list.length ? el("div", {class: "mlist"}, list.map(e => markRow(r, e.ch.name, e.ch.cls, resolve(c, e.fam), e.kind === "signed" ? "" : e.kind))) : el("span", {class: "mute"}, "-"));
     const unlinked = en.filter(e => !e.fam);
-    sec.append(row("Signed and came", yes.filter(e => came.has(e.fam)).map(mk)), row("Signed but didn't come", yes.filter(e => !came.has(e.fam)).map(mk)),
+    sec.append(row("Signed and came", yes.filter(e => came.has(e.fam)).map(mk)), mrows("Signed but didn't come", yes.filter(e => !came.has(e.fam))),
       row("Came without signing up", [...came].filter(([f]) => !asked.has(f)).map(([, a]) => [a.name, a.cls, ""])),
       row("Benched (Raid-Helper)", en.filter(e => e.kind === "bench" && e.fam).map(mk)), row("Absence noted", en.filter(e => e.kind === "absent" && e.fam).map(mk)));
     if (unlinked.length) sec.append(el("div", {class: "consnote"}, `${unlinked.length} sign-up${unlinked.length === 1 ? "" : "s"} couldn't be linked to a character and ${unlinked.length === 1 ? "isn't" : "aren't"} compared: ${unlinked.map(e => e.nick).join(", ")}`));
     sec.append(el("div", {class: "consnote"}, "Attendance is what the officer's addon saw. A person who played another character counts as there."));
+  }
+  return sec;
+}
+
+// group members (roster at raid time when saved with the run) who weren't in the run and aren't listed above as signed up
+function rosterSection(r) {
+  const sec = el("section", {class: "panel"}, el("h2", {}, "Roster members not in the raid"));
+  if (officer && MARKS_OK === false) sec.append(el("div", {class: "consnote"}, "Bench marks turn on once the database rule is published."));
+  for (const g of r.gids) {
+    const c = runCtx(g, r, rhBenchOf(g, r.date)), signed = new Set();
+    for (const ev of eventsOf(r)) if (ev.gid === g) { const rh = rhOf(ev); if (rh && rh !== "loading") for (const e of entriesOf(ev, rh)) if (e.fam && ["signed", "tentative", "late"].includes(e.kind)) signed.add(e.fam); }
+    const members = membersOf(c), seenF = new Set();
+    const rows = [...members, ...extraMarked(c, members)].map(m => ({m, f: famOf(m.k), s: resolve(c, famOf(m.k))})).filter(x => {
+      if (seenF.has(x.f)) return false;
+      const marked = x.s.src === "officer";
+      if (!marked && (x.s.st === "came" || (x.m.off && x.s.st === "missed"))) return false;
+      if (!marked && signed.has(x.f)) return false;
+      if (marked && signed.has(x.f) && !c.came.has(x.f)) return false;
+      seenF.add(x.f); return true;
+    }).sort((x, y) => x.m.cls.localeCompare(y.m.cls) || x.m.name.localeCompare(y.m.name));
+    if (merged(r)) sec.append(el("div", {class: "evh"}, el("span", {class: "tag grp"}, shortG(r, g))));
+    if (!c.list && !ROSTER[g]) { sec.append(el("div", {class: "pad"}, "No roster known for this group.")); continue; }
+    sec.append(rows.length ? el("div", {class: "cbody", style: "background:none;border:0;padding-top:0"}, rows.map(x => markRow(r, x.m.name, x.m.cls, x.s))) : el("div", {class: "pad"}, "Everyone on the roster was there, signed up or is accounted for."));
+    sec.append(el("div", {class: "consnote"}, c.list ? "Roster as it was at raid time." : "This run has no roster snapshot: the current roster is used (its bench slots are left out)."));
   }
   return sec;
 }
@@ -989,7 +1211,8 @@ function renderDetail(id) {
     el("span", {class: "spacer"}),
     r.wcl ? el("a", {class: "btn", href: r.wcl, target: "_blank", rel: "noopener noreferrer"}, "Warcraft Logs") : null),
     bossesSection(r), attendanceSection(r), lootSection(r), consSection(r),
-    signupsSection(r)];
+    signupsSection(r), rosterSection(r)];
+  loadMarks([r]);
   $("#app").replaceChildren(...parts);
   loadLoot(r); loadCons(r);
 }
@@ -1000,16 +1223,22 @@ function render() {
 }
 
 addEventListener("hashchange", route);
-db = getFirestore(initializeApp(firebaseConfig));
+const app = initializeApp(firebaseConfig);
+db = getFirestore(app);
+access = officerAccess(app, db);
+access.watch(ok => { if (!preview) { officer = ok; render(); } });
 loadRoster().then(() => { if (!preview) render(); });
 loadEvents().then(() => { if (!preview) route(); });
 loadMore();
 
 // local testing with sample data (no Firestore):
 //   raidsPreview({raids: [<raid docs, each with id>], loot: [<loot docs>], consumes: [<consumes docs, each with id>], roster: <rosters/main doc>, lootFail: [<loot ids whose fetch fails>],
+//     marks: {<run id>: {marks: {<name>: "bench"|"excused"|"noshow"}, rev}}, officer: true (shows the picker; saves go to memory, never Firestore), marksFail: [<names whose save fails>], marksDenied: true (reads denied: no picker),
 //     events: [<raidEvents docs, each with id>], rh: {<eventId>: <Raid-Helper event JSON>}, guild: <guild/roster doc>})
-window.raidsPreview = ({raids = [], loot = [], consumes = [], roster = null, lootFail = [], events = [], rh = {}, guild = null} = {}) => {
+window.raidsPreview = ({raids = [], loot = [], consumes = [], roster = null, lootFail = [], events = [], rh = {}, guild = null, marks = {}, officer: asOfficer = false, marksFail = [], marksDenied = false} = {}) => {
+  MARKS_OK = !marksDenied;
   preview = true;
+  officer = !!asOfficer; MARKS = Object.create(null); PMARKS = JSON.parse(JSON.stringify(marks)); PMFAIL = new Set(marksFail.map(fold)); PAUDIT = []; SAVING.clear();
   if (roster) setRoster(roster);
   if (guild) setGuild(guild);
   eventsLoaded = true; EVENTS = events.map(d => cleanEvent(d.id, d)).filter(Boolean); RH = Object.create(null); RHP = rh; OPEN.clear();
@@ -1022,6 +1251,7 @@ window.raidsPreview = ({raids = [], loot = [], consumes = [], roster = null, loo
   full = true; err = ""; loading = false; loaded = true;
   route();
 };
+window.raidsPreview.saved = () => ({marks: JSON.parse(JSON.stringify(PMARKS)), audit: [...PAUDIT]});
 </script>
 </body>
 </html>

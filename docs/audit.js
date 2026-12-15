@@ -3,14 +3,14 @@
 //
 //   {at, who, uid, area, action, text, gid?, version?}
 //   at      server time of the change               who   the officer's name (the label of their key)
-//   area    roster | schedule | events | reminders | pictures | matching | bot
+//   area    roster | schedule | events | reminders | pictures | matching | bot | raids
 //   action  short code (the op name, "create_event", …)   text  one-line summary with names, never Discord IDs or keys
 //   version the roster version the change produced (roster entries; id "roster-v<version>")
 // The Firestore rules make the log append-only and check who, uid and at, so an entry can't be forged or edited.
 import { doc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // "loot" is not an audit area: audit.html merges the loot council log (Firestore lootLog) in under that name
-export const AREAS = ["roster", "schedule", "events", "reminders", "pictures", "matching", "bot", "loot"];
+export const AREAS = ["roster", "schedule", "events", "reminders", "pictures", "matching", "bot", "raids", "loot"];
 
 // the entry for a change; throws if the officer's name isn't known (then the change isn't saved either)
 export function auditEntry(access, area, action, text, extra = {}) {
