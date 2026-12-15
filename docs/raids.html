@@ -45,7 +45,7 @@ main{max-width:1040px;margin:0 auto;padding:16px}
 .row .zn,.row .bs,.row .at{color:var(--muted)}
 .row .bs,.row .at{font-variant-numeric:tabular-nums}
 .row .wl{text-align:center}
-.prow{display:grid;grid-template-columns:minmax(0,2fr) 90px 70px 150px;gap:10px;align-items:baseline;padding:6px 14px;border-top:1px solid #20242d}
+.prow{display:grid;grid-template-columns:minmax(0,2fr) 80px 56px 64px 70px 64px 130px;gap:10px;align-items:baseline;padding:6px 14px;border-top:1px solid #20242d}
 .prow.hd{color:var(--muted);font-size:12px;border-top:none}
 .prow .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .prow .num,.prow .ls{font-variant-numeric:tabular-nums;color:var(--muted)}
@@ -91,15 +91,40 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
 .more{padding:8px 14px 12px;border-top:1px solid #20242d}
 .foot{display:flex;gap:10px;align-items:center;justify-content:center;padding:12px}
 .msg{max-width:640px;margin:40px auto;text-align:center;color:var(--muted)}
+.crow{display:grid;grid-template-columns:196px 104px minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.5fr) 130px;gap:10px;align-items:baseline;padding:7px 14px;border-top:1px solid #20242d;cursor:pointer}
+.evw{scroll-margin-top:60px}
+.crow.hd{cursor:default;color:var(--muted);font-size:12px;border-top:none}
+.crow:not(.hd):hover,.crow.open{background:var(--panel2)}
+.crow .dt{font-weight:600;font-variant-numeric:tabular-nums}
+.crow .wd,.crow .lk{color:var(--muted);font-variant-numeric:tabular-nums}
+.crow .grp,.crow .ti{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crow .lk{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.crow .lk a{text-decoration:none}.crow .lk a:hover{text-decoration:underline}
+.chip.no{color:var(--danger);border-color:#6b2f2f}
+.cbody{padding:4px 14px 12px;background:var(--panel2);border-top:1px solid #20242d}
+.cbody .sh{color:var(--muted);font-size:12px;padding:8px 0 2px}
+.srow{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.2fr);gap:10px;align-items:baseline;padding:2px 0}
+.srow .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow .sp,.srow .nk{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cg{display:grid;grid-template-columns:170px minmax(0,1fr);gap:8px;padding:4px 14px;align-items:baseline}
+.cg .gl{color:var(--muted);font-size:12px}
+.evh{padding:8px 14px 2px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 .banner{padding:10px 14px;border-radius:8px;margin-bottom:12px;border:1px solid;background:#2b1e1e;border-color:#6b2f2f;color:#ffd0cc}
 @media (max-width:760px){
   .row{grid-template-columns:minmax(0,1fr) auto auto 28px;row-gap:2px}
   .row.hd{display:none}
   .row .grp,.row .zn{grid-column:1/-1}
   .row .dt{grid-column:1;grid-row:1}.row .bs{grid-column:2;grid-row:1}.row .at{grid-column:3;grid-row:1}.row .wl{grid-column:4;grid-row:1}
-  .prow{grid-template-columns:minmax(0,1fr) 64px 56px;row-gap:2px}
+  .prow{grid-template-columns:repeat(5,minmax(0,1fr));row-gap:2px}
+  .prow .nmw,.prow .nmh{grid-column:1/-1}
   .prow .ls{grid-column:1/-1}
   .prow.hd .ls{display:none}
+  .crow{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}
+  .crow.hd{display:none}
+  .crow .grp,.crow .ti,.crow .cn,.crow .lk{grid-column:1/-1}
+  .crow .lk{justify-content:flex-start}
+  .srow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.srow .nk{grid-column:1/-1}
+  .cg{grid-template-columns:minmax(0,1fr);gap:2px}
   .arow{grid-template-columns:minmax(0,1fr) auto}.arow .cl{display:none}
   .e{grid-template-columns:72px minmax(0,1fr) minmax(0,1fr)}.e .item{grid-column:2/-1}
   .e .win{grid-column:2}.e .ans{grid-column:3}.e .boss{grid-column:2/-1}
@@ -120,9 +145,12 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
 // raids/{gid}_{zone key}_{YYYYMMDD} (older documents: {gid}_{YYYYMMDD}, one per group per night): zone, times, boss
 // encounters, who was in the raid (snapshots seen / total), the groups present (gids) and the run's loot document ids (awards).
 // Loot (by award ids, else by time) and consumables (consumes/{charKey}_{YYYYMMDD}) are joined on the detail page.
+// Sign-ups: raidEvents/{gid}_{date} (made by the bot) point at a Raid-Helper event; its public API gives who answered what
+// (never read or kept: user ids). Nicknames are matched to characters by matchNick(). Missed/benched are approximate (see the Players note).
 // cleanRaid() is the one place that knows the document shape; nightOf() is the one place that knows what a "night" is.
 import { firebaseConfig } from "./firebase-config.js";
 import { WEAKER } from "./armory-data.js?v=3";
+import { itemAnchor } from "./items.js?v=2";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, query, orderBy, limit, startAfter, where, documentId, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -147,8 +175,9 @@ const ID_RE = /^[a-z0-9_]{1,40}_[0-9]{8}$/;
 const GID_RE = /^(g[0-9]{1,6}|nogroup)$/;
 const AWARD_RE = /^loot_[a-z0-9_]{1,195}$/;
 const AWARDS_MAX = 100, AWARD_CHUNK = 30, AWARD_PAR = 3;
-const ITEM_URL = id => `https://www.wowhead.com/classic/item=${id}`;
-const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
+const RH_RE = /^\d{15,22}$/, RH_TTL = 10 * 60e3, RH_OLD_TTL = 7 * 864e5, RH_PAR = 2, RH_GAP = 300;
+const DISCORD_RE = /^https:\/\/(discord\.com|ptb\.discord\.com|canary\.discord\.com)\/channels\/\d+\/\d+\/\d+$/;
+const ROLES = ["Tanks", "Healers", "Melee", "Ranged"];
 const OTHER_REASONS = new Set(["disenchant", "bank"]);
 
 let db = null, preview = false, RAIDS = [], lastDoc = null, full = false, err = "", loading = false, loaded = false, warned = false;
@@ -158,9 +187,14 @@ let EXTRA = Object.create(null); // nights opened by link but not reached by pag
 let LOOT = Object.create(null), CONS = Object.create(null); // raid id -> "loading" | data | null (failed)
 let ITEM_NAMES = Object.create(null), PLOOT = [], PRAW = [], PFAIL = new Set(), PCONS = Object.create(null), fromList = false;
 let CHIP = {id: "", gid: ""}; // loot filter chip of the open run
+let EVENTS = [], RH = Object.create(null), RHP = Object.create(null); // raidEvents docs; eventId -> undefined | "loading" | data | null (failed); preview data
+let ROSTER = Object.create(null), RCHAR = Object.create(null); // gid -> [{name, k, cls, bench}]; folded name -> {name, cls} (rosters/main)
+let CHAR = Object.create(null), DISC = Object.create(null); // folded name -> {n, c, m}; folded Discord name -> [folded names] (guild/roster)
+let eventsLoaded = false, rhPause = 0, ALL = []; // raidEvents fetched; no Raid-Helper requests before this time (429); events the load-all button wants
+const OPEN = new Set(); // calendar events that are expanded
 const F = {exact: false, gid: "", zone: "", q: "", view: "nights", sort: "pct", dir: -1};
 
-const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const fold = s => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const pad2 = v => String(v).padStart(2, "0");
 const clsName = c => CLASSES.has(String(c).toUpperCase()) ? String(c)[0].toUpperCase() + String(c).slice(1).toLowerCase() : "Unknown";
 // same encoding as the uploading helper: UTF-8 bytes, A-Z lower-cased, space -> _, [a-z0-9_] kept, any other byte as 2 hex digits
@@ -251,11 +285,40 @@ const merged = r => r.gids.length > 1;
 const gidNames = r => { const p = r.group.split(" + "); return r.gids.map((g, i) => (r.gids.length === 1 ? r.group : p.length === r.gids.length ? p[i] : "") || gidName(g)); };
 const groupName = r => r.group || gidNames(r).join(" + ");
 const setRoster = d => {
-  GROUPS = Object.create(null); MEMBER = Object.create(null);
+  GROUPS = Object.create(null); MEMBER = Object.create(null); ROSTER = Object.create(null); RCHAR = Object.create(null);
   for (const g of (d && d.state && d.state.groups) || []) if (g && g.id) {
-    GROUPS[String(g.id)] = String(g.name || "Group").slice(0, 40);
-    for (const s of Array.isArray(g.slots) ? g.slots : []) { const k = fold(s && (s.char || (typeof s.old === "string" ? s.old.trim().split(/[\s/]+/)[0] : ""))); if (k && !(k in MEMBER)) MEMBER[k] = String(g.id); }
+    const gid = String(g.id);
+    GROUPS[gid] = String(g.name || "Group").slice(0, 40);
+    ROSTER[gid] = [];
+    for (const s of Array.isArray(g.slots) ? g.slots : []) {
+      const name = s && (s.char || (typeof s.old === "string" ? s.old.trim().split(/[\s/]+/)[0] : "")), k = fold(name);
+      if (!k) continue;
+      if (!(k in MEMBER)) MEMBER[k] = gid;
+      const cls = clsName(s.cls);
+      ROSTER[gid].push({name: String(name).slice(0, 48), k, cls, bench: !!s.bench});
+      if (!(k in RCHAR)) RCHAR[k] = {name: String(name).slice(0, 48), cls};
+    }
   }
+};
+// one person = characters linked by main (char -> main) or by the same confirmed Discord name (the char's k flag)
+let PERSON = Object.create(null);
+const setGuild = d => {
+  CHAR = Object.create(null); DISC = Object.create(null); PERSON = Object.create(null);
+  const find = k => { while (PERSON[k] && PERSON[k] !== k) k = PERSON[k] = PERSON[PERSON[k]] || PERSON[k]; return k; };
+  const join = (a, b) => { PERSON[a] = PERSON[a] || a; PERSON[b] = PERSON[b] || b; PERSON[find(a)] = find(b); };
+  const byD = Object.create(null);
+  for (const c of (d && d.chars) || []) if (c && typeof c.n === "string" && c.n) {
+    const k = fold(c.n);
+    const dn = typeof c.d === "string" ? fold(c.d.trim()) : "";
+    CHAR[k] = {n: c.n.slice(0, 48), c: str(c.c, 12), m: str(c.m, 48), d: dn};
+    PERSON[k] = PERSON[k] || k;
+    if (c.m) join(k, fold(c.m));
+    if (dn) {
+      (DISC[dn] || (DISC[dn] = [])).push(k);
+      if (c.k) { if (byD[dn]) join(k, byD[dn]); else byD[dn] = k; }
+    }
+  }
+  for (const k of Object.keys(PERSON)) PERSON[k] = find(k);
 };
 const warn = e => { if (!warned) { warned = true; console.warn("raids:", e && e.code || "", e && e.message || e); } };
 
@@ -295,11 +358,140 @@ async function loadOne(id) {
 }
 
 async function loadRoster() {
-  try {
-    const s = await getDoc(doc(db, "rosters", "main"));
-    if (!preview && s.exists()) setRoster(s.data());
-  } catch (e) { warn(e); }
+  const [r, g] = await Promise.allSettled([getDoc(doc(db, "rosters", "main")), getDoc(doc(db, "guild", "roster"))]);
+  if (preview) return;
+  if (r.status === "fulfilled" && r.value.exists()) setRoster(r.value.data()); else if (r.status === "rejected") warn(r.reason);
+  if (g.status === "fulfilled" && g.value.exists()) setGuild(g.value.data()); else if (g.status === "rejected") warn(g.reason);
 }
+
+async function loadEvents() {
+  try {
+    const snap = await getDocs(collection(db, "raidEvents"));
+    if (!preview) EVENTS = snap.docs.map(d => cleanEvent(d.id, d.data())).filter(Boolean);
+  } catch (e) { warn(e); }
+  eventsLoaded = true;
+}
+
+// one raidEvents document; null when unusable. The date and group come from the id, links are validated.
+function cleanEvent(id, d) {
+  const m = /^(g[0-9]{1,6})_(\d{4}-\d{2}-\d{2})$/.exec(typeof id === "string" ? id : "");
+  if (!m || !d || typeof d !== "object" || !parseDay(m[2])) return null;
+  const url = str(d.url, 200), eid = typeof d.eventId === "string" ? d.eventId : "";
+  return {id, gid: m[1], date: m[2], eventId: RH_RE.test(eid) ? eid : "", title: str(d.title, 100), url: DISCORD_RE.test(url) ? url : ""};
+}
+
+// ---- Raid-Helper sign-ups
+const slim = j => ({title: str(j.title, 100), startTime: stamp(j.startTime), signUps: Array.isArray(j.signUps) ? j.signUps.slice(0, 300).map(s => s && ({name: str(s.name, 60), className: str(s.className, 24), specName: str(s.specName, 24), roleName: str(s.roleName, 16), status: str(s.status, 16)})) : null});
+function cleanRH(j) {
+  if (!j || typeof j !== "object" || !Array.isArray(j.signUps)) return null;
+  const list = [];
+  for (const s of j.signUps) if (s && typeof s.name === "string" && s.name.trim())
+    list.push({nick: s.name.trim().slice(0, 60), cls: str(s.className, 24), spec: str(s.specName, 24).replace(/\d+$/, ""), role: str(s.roleName, 16), st: str(s.status, 16).toLowerCase()});
+  return {title: str(j.title, 100), start: stamp(j.startTime), list};
+}
+// the answer shows as the class name ("Absence", "Tentative", "Late", "Bench") or, defensively, in the status
+const KINDS = {absence: "absent", absent: "absent", tentative: "tentative", late: "late", bench: "bench"};
+const STATUS = [[/bench/, "bench"], [/absen|declin/, "absent"], [/tentat/, "tentative"], [/^late/, "late"]];
+const kindOf = e => KINDS[fold(e.cls)] || (STATUS.find(([re]) => re.test(e.st)) || [0, "signed"])[1];
+
+const cacheKey = id => "hysteriaRH.v1." + id;
+function cacheGet(id) {
+  try {
+    const c = JSON.parse(localStorage.getItem(cacheKey(id)));
+    if (!c || typeof c.at !== "number" || !c.j) return null;
+    const v = cleanRH(c.j);
+    if (!v) return null;
+    const old = v.start > 0 && c.at > v.start * 1000 + 864e5;
+    return Date.now() - c.at < (old ? RH_OLD_TTL : RH_TTL) ? v : null;
+  } catch (e) { return null; }
+}
+// drops cached events older than the longest TTL
+(() => {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("hysteriaRH.v1.")) {
+      let at = 0;
+      try { at = JSON.parse(localStorage.getItem(k)).at; } catch (e) { /* unreadable: dropped */ }
+      if (!(Date.now() - at < RH_OLD_TTL)) localStorage.removeItem(k);
+    }
+  } catch (e) { /* storage blocked */ }
+})();
+const cachePut = (id, j) => { try { localStorage.setItem(cacheKey(id), JSON.stringify({at: Date.now(), j: slim(j)})); } catch (e) {} };
+
+const RHQ = [];
+let rhBusy = 0, rhLast = 0, rhTimer = 0;
+// asks for an event's sign-ups once; at most RH_PAR requests at a time, RH_GAP ms apart
+function rhEnsure(ev) {
+  const id = ev.eventId;
+  if (!RH_RE.test(id) || id in RH || Date.now() < rhPause) return;
+  if (preview) { RH[id] = cleanRH(RHP[id]); return; }
+  const c = cacheGet(id);
+  if (c) { RH[id] = c; return; }
+  RH[id] = "loading"; RHQ.push(id); rhPump();
+}
+function rhPump() {
+  while (rhBusy < RH_PAR && RHQ.length) {
+    const wait = rhLast + RH_GAP - Date.now();
+    if (wait > 0) { setTimeout(rhPump, wait); return; }
+    rhLast = Date.now(); rhBusy++;
+    rhRun(RHQ.shift());
+  }
+}
+async function rhRun(id) {
+  let v = null;
+  try {
+    const r = await fetch("https://raid-helper.dev/api/v4/events/" + id, typeof AbortSignal.timeout === "function" ? {signal: AbortSignal.timeout(10000)} : {});
+    if (r.status === 429) {
+      const wait = Math.min(120, Math.max(5, Number(r.headers.get("Retry-After")) || 30));
+      delete RH[id]; for (const q of RHQ.splice(0)) delete RH[q];
+      rhPause = Date.now() + wait * 1000; rhBusy--;
+      setTimeout(() => { for (const ev of ALL) rhEnsure(ev); rerender(); }, wait * 1000 + 100);
+      rerender();
+      return;
+    }
+    if (r.ok) { const j = await r.json(); v = cleanRH(j); if (v) cachePut(id, j); }
+  } catch (e) { warn(e); }
+  RH[id] = v; rhBusy--;
+  clearTimeout(rhTimer); rhTimer = setTimeout(rerender, 80);
+  rhPump();
+}
+function rerender() {
+  const a = document.activeElement, q = a && a.id === "q" ? a.selectionStart : -1;
+  render();
+  if (q >= 0 && $("#q")) { $("#q").focus(); $("#q").setSelectionRange(q, q); }
+}
+
+// ---- matching a Raid-Helper nickname to a character
+const famOf = k => PERSON[k] || k;
+const known = k => k in CHAR || k in RCHAR;
+const charInfo = k => CHAR[k] ? {name: CHAR[k].n, cls: clsName(CHAR[k].c)} : RCHAR[k] ? {name: RCHAR[k].name, cls: RCHAR[k].cls} : null;
+// order: the guild's Discord name, then a name inside ()/[] (or the text before them when the nickname doesn't start with them), then the whole nickname
+// -> {k, weak} or null (unlinked); weak = matched by the text outside brackets only. Names pointing at different people are unlinked
+// unless exactly one of them is in the group's roster.
+function matchNick(nick, gid) {
+  const mine = new Set((ROSTER[gid] || []).map(m => m.k));
+  const pick = ks => ks.find(k => mine.has(k)) || ks.find(k => !CHAR[k] || !CHAR[k].m) || ks[0];
+  const whole = fold(nick).replace(/\s+/g, " ").trim();
+  if (DISC[whole]) return {k: pick(DISC[whole]), weak: false};
+  const ins = [], out = nick.replace(/[(\[]([^)\]]*)[)\]]/g, (_, t) => { ins.push(t); return " "; });
+  const names = t => t.split("/").map(x => fold(x).replace(/\s+/g, " ").trim()).filter(known);
+  const a = names(out), b = ins.flatMap(names);
+  let all = [...new Set([...a, ...b])];
+  if (new Set(all.map(famOf)).size > 1) all = all.filter(k => mine.has(k));
+  if (!all.length || new Set(all.map(famOf)).size !== 1) return null;
+  return {k: pick(all), weak: !all.some(k => b.includes(k))};
+}
+// one event's answers with the matched character (ch) and its person (fam)
+function entriesOf(ev, rh) {
+  return rh.list.map(e => {
+    const m = matchNick(e.nick, ev.gid), k = m ? m.k : "", ch = k ? charInfo(k) : null;
+    return {weak: !!m && m.weak, nick: e.nick, kind: kindOf(e), role: ROLES.includes(e.role) ? e.role : "Other", cls: CLASSES.has(e.cls.toUpperCase()) ? clsName(e.cls) : ch ? ch.cls : "Unknown",
+      spec: e.spec, ch, fam: k ? famOf(k) : ""};
+  });
+}
+const rhOf = ev => ev.eventId ? RH[ev.eventId] : undefined;
+const dayStr = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const eventsOf = r => EVENTS.filter(e => r.gids.includes(e.gid) && e.date === r.date);
+const runsOf = ev => RAIDS.filter(r => r.gids.includes(ev.gid) && r.date === ev.date);
 
 // awards of one night: queried by time (single field `t`, no composite index needed); the raid's own times, else the night rule
 function nightBounds(date) {
@@ -392,6 +584,8 @@ const open = id => { fromList = true; location.hash = "r=" + encodeURIComponent(
 function route() {
   const p = hashMatch("p");
   if (p !== lastP) { lastP = p; if (p !== null) { F.q = p.slice(0, 48); F.view = "nights"; F.exact = true; } }
+  const e = hashMatch("e");
+  if (e !== lastE) { lastE = e; if (e !== null) { F.view = "cal"; F.gid = ""; if (/^g\d+_\d{4}-\d{2}-\d{2}$/.test(e)) { OPEN.add(e); jump = e; } } }
   const id = selectedId();
   if (id !== null && !preview && ID_RE.test(id) && loaded && !RAIDS.some(r => r.id === id) && !(id in TRIED)) {
     TRIED[id] = 1;
@@ -400,7 +594,7 @@ function route() {
   render();
 }
 const TRIED = Object.create(null);
-let lastP = null;
+let lastP = null, lastE = null, jump = "";
 
 // ---- list
 function filtered() {
@@ -412,6 +606,8 @@ function filtered() {
 function filterBar(showSearch) {
   const groups = new Map();
   for (const r of RAIDS) gidNames(r).forEach((n, i) => { if (!groups.has(r.gids[i])) groups.set(r.gids[i], n); });
+  for (const e of EVENTS) if (!groups.has(e.gid)) groups.set(e.gid, gidName(e.gid));
+  const cal = F.view === "cal";
   const zones = [...new Set(RAIDS.map(r => r.zone).filter(Boolean))].sort((x, y) => x.localeCompare(y));
   if (F.gid && !groups.has(F.gid)) F.gid = "";
   if (F.zone && !zones.includes(F.zone)) F.zone = "";
@@ -420,9 +616,9 @@ function filterBar(showSearch) {
   const search = el("input", {type: "search", id: "q", placeholder: showSearch ? "Player (shows the runs they attended)…" : "Find a player…", value: F.q, maxlength: 48,
     oninput: e => { F.q = e.target.value; F.exact = false; const p = e.target.selectionStart; render(); const s = $("#q"); s.focus(); s.setSelectionRange(p, p); }});
   const seg = (v, t) => el("button", {class: F.view === v ? "on" : "", onclick: () => { F.view = v; render(); }}, t);
-  return el("section", {class: "panel"}, el("div", {class: "filters"}, el("div", {class: "seg"}, seg("nights", "Runs"), seg("players", "Players")),
-    search, opt("gid", "All raid groups", [...groups].sort((x, y) => x[1].localeCompare(y[1]))),
-    opt("zone", "All zones", zones.map(z => [z, z]))));
+  return el("section", {class: "panel"}, el("div", {class: "filters"}, el("div", {class: "seg"}, seg("nights", "Runs"), seg("players", "Players"), seg("cal", "Calendar")),
+    cal ? null : search, opt("gid", "All raid groups", [...groups].sort((x, y) => x[1].localeCompare(y[1]))),
+    cal ? null : opt("zone", "All zones", zones.map(z => [z, z]))));
 }
 
 function bossCount(r) { const n = r.bosses.filter(b => b.kills > 0).length; return `${n} boss${n === 1 ? "" : "es"}`; }
@@ -457,23 +653,76 @@ function playerStats(runs, gid) {
   return Object.values(P).map(p => { p.of = runs.filter(n => p.ids.has(n.id) || n.gids.some(g => p.gids.has(g))).length; p.pct = p.of ? Math.min(100, Math.round(100 * p.nights / p.of)) : 0; return p; });
 }
 
+// Signed / benched (Raid-Helper answers of events up to today whose sign-ups are loaded) and missed (runs where a non-bench member of the
+// group's current roster, nor another character of the same person, attended and wasn't benched) per character
+function trackStats(runs, gid) {
+  const T = Object.create(null), today = dayStr(new Date());
+  const t = (name, cls) => T[charKey(name)] || (T[charKey(name)] = {name, cls, signed: 0, bench: 0, missed: 0});
+  const evs = EVENTS.filter(e => e.eventId && e.date <= today && (!gid || e.gid === gid)), by = Object.create(null);
+  const first = Object.create(null); // person -> first date they show up in an attendance or a sign-up
+  const seenOn = (fam, date) => { if (fam && (!first[fam] || date < first[fam])) first[fam] = date; };
+  let loaded = 0, failed = 0;
+  for (const ev of EVENTS) if (ev.eventId && (!gid || ev.gid === gid)) {
+    const rh = rhOf(ev);
+    if (!rh || rh === "loading") { if (rh === null && ev.date <= today) failed++; continue; }
+    const en = entriesOf(ev, rh);
+    en.forEach(e => seenOn(e.fam, ev.date));
+    if (ev.date > today) continue;
+    loaded++; by[ev.id] = en;
+    for (const e of en) if (e.ch) { const p = t(e.ch.name, e.ch.cls); if (e.kind === "signed" || e.kind === "late") p.signed++; else if (e.kind === "bench") p.bench++; }
+  }
+  for (const r of runs) for (const a of r.attendees) if (a.seen > 0) seenOn(famOf(fold(a.name)), r.date);
+  const nights = Object.create(null);
+  for (const r of runs) for (const g of r.gids) if (!gid || g === gid) {
+    const n = nights[g + "_" + r.date] || (nights[g + "_" + r.date] = {g, date: r.date, came: new Set()});
+    for (const a of r.attendees) if (a.seen > 0) n.came.add(famOf(fold(a.name)));
+  }
+  for (const [id, n] of Object.entries(nights)) {
+    const benched = new Set((by[id] || []).filter(e => e.kind === "bench" && e.fam && !e.weak).map(e => e.fam));
+    for (const m of ROSTER[n.g] || []) {
+      const f = famOf(m.k);
+      if (!m.bench && first[f] && n.date >= first[f] && !n.came.has(f) && !benched.has(f)) t(m.name, m.cls).missed++;
+    }
+  }
+  return {T, loaded, failed, total: evs.length, evs};
+}
+
+function loadAllRH(evs) {
+  ALL = evs;
+  for (const ev of evs) { if (RH[ev.eventId] === null) delete RH[ev.eventId]; rhEnsure(ev); }
+}
+
 function playersPanel(nights) {
   const q = fold(F.q.trim());
-  const rows = playerStats(nights, F.gid).filter(p => !q || (F.exact ? fold(p.name) === q : fold(p.name).includes(q)));
+  const rows = playerStats(nights, F.gid);
+  const tr = trackStats(nights, F.gid), have = new Set(rows.map(p => p.key));
+  for (const [key, x] of Object.entries(tr.T)) if (!have.has(key) && (x.signed || x.bench || x.missed))
+    rows.push({key, name: x.name, cls: x.cls, nights: 0, of: 0, pct: 0, last: ""});
+  for (const p of rows) Object.assign(p, tr.T[p.key] ? {signed: tr.T[p.key].signed, bench: tr.T[p.key].bench, missed: tr.T[p.key].missed} : {signed: 0, bench: 0, missed: 0});
+  const shown = rows.filter(p => !q || (F.exact ? fold(p.name) === q : fold(p.name).includes(q)));
+  rows.length = 0; rows.push(...shown);
   const cmp = {pct: (a, b) => a.pct - b.pct || a.nights - b.nights, name: (a, b) => a.name.localeCompare(b.name),
-    nights: (a, b) => a.nights - b.nights, last: (a, b) => a.last.localeCompare(b.last)}[F.sort];
+    nights: (a, b) => a.nights - b.nights, last: (a, b) => a.last.localeCompare(b.last),
+    signed: (a, b) => a.signed - b.signed, bench: (a, b) => a.bench - b.bench, missed: (a, b) => a.missed - b.missed}[F.sort];
   rows.sort((a, b) => F.dir * cmp(a, b) || a.name.localeCompare(b.name));
   const head = (k, t, cls) => el("span", {class: cls || ""}, el("button", {class: "sort" + (F.sort === k ? " on" : ""),
     onclick: () => { F.dir = F.sort === k ? -F.dir : k === "name" ? 1 : -1; F.sort = k; render(); }}, t + (F.sort === k ? (F.dir < 0 ? " ▼" : " ▲") : "")));
   const list = el("section", {class: "panel"},
     el("div", {class: "pad", style: "padding-bottom:6px"}, `Covers only the ${nights.length} loaded run${nights.length === 1 ? "" : "s"}`
       + (full ? "" : " (older runs are not loaded)") + ". Attended = in at least one attendance snapshot; the total counts the runs of the raid groups the player attended (a merged run counts for each of its groups)."),
-    el("div", {class: "prow hd"}, head("name", "Player"), head("nights", "Runs"), head("pct", "%"), head("last", "Last run", "ls")));
+    el("div", {class: "pad", style: "padding-top:0;padding-bottom:6px"}, "Signed = answered Signed or Late. Benched = answered Bench. Missed = runs, from the person's first run or sign-up on, where a non-bench member of the group's current roster "
+      + "(or another character of the same person) wasn't there and wasn't benched; an Absence answer counts as missed. It uses the current roster, so it's only approximate for older runs."),
+    el("div", {class: "filters", style: "padding-top:0;padding-bottom:8px"},
+      el("span", {class: "small"}, tr.total ? `Sign-ups loaded for ${tr.loaded} of ${tr.total} listed event${tr.total === 1 ? "" : "s"}; Signed and Benched are too low, and Missed may be too high, for events not loaded.` + (tr.failed ? ` ${tr.failed} failed.` : "") : "No past raid events yet, so Signed and Benched stay empty."),
+      tr.loaded < tr.total ? el("button", {disabled: tr.evs.some(e => rhOf(e) === "loading"), onclick: () => { loadAllRH(tr.evs); render(); }},
+        tr.evs.some(e => rhOf(e) === "loading") ? `Loading… ${tr.evs.filter(e => rhOf(e) === "loading").length} left` : "Load sign-ups for all listed events") : null),
+    el("div", {class: "prow hd"}, head("name", "Player", "nmh"), head("nights", "Runs"), head("pct", "%"), head("signed", "Signed"), head("bench", "Benched"), head("missed", "Missed"), head("last", "Last run", "ls")));
   for (const p of rows) list.append(el("div", {class: "prow"},
     el("span", {class: "nmw"}, el("a", {class: "nm", style: `color:var(--${p.cls})`, href: "armory.html#c=" + encodeURIComponent(p.key), title: p.name}, p.name),
       el("a", {class: "small", style: "flex:none", href: "loot.html#m=" + encodeURIComponent(p.name), title: "Loot this character got"}, "loot")),
     el("span", {class: "num"}, `${p.nights} / ${p.of}`), el("span", {class: p.pct >= 80 ? "ok" : p.pct > 0 ? "warn" : "mute"}, `${p.pct}%`),
-    el("span", {class: "ls"}, dayText(p.last))));
+    el("span", {class: "num"}, tr.loaded ? p.signed : "-"), el("span", {class: "num"}, tr.loaded ? p.bench : "-"),
+    el("span", {class: p.missed ? "warn" : "num"}, p.missed), el("span", {class: "ls"}, p.last ? dayText(p.last) : "-")));
   if (!rows.length) list.append(el("div", {class: "msg", style: "margin:24px auto"}, "No player matches."));
   return list;
 }
@@ -483,18 +732,101 @@ function renderList() {
   $("#count").textContent = RAIDS.length ? `${rows.length} of ${RAIDS.length} runs loaded${full ? "" : "+"}` : "";
   const parts = [];
   if (err) parts.push(el("div", {class: "banner"}, err));
-  if (!RAIDS.length) {
+  if (Date.now() < rhPause) parts.push(el("div", {class: "banner"}, "Raid-Helper is busy, retrying…"));
+  if (!RAIDS.length && !EVENTS.length) {
     parts.push(el("div", {class: "msg"}, loading || !loaded ? "Loading…"
       : "No raid runs recorded yet. Runs appear after an officer's addon takes attendance during a raid."));
   } else {
     parts.push(filterBar(true));
-    if (F.view === "players") {
+    if (F.view === "cal") {
+      parts.push(calPanel());
+      $("#count").textContent = `${calEvents().length} event${calEvents().length === 1 ? "" : "s"}`;
+    } else if (F.view === "players") {
       parts.push(playersPanel(RAIDS.filter(r => (!F.gid || r.gids.includes(F.gid)) && (!F.zone || r.zone === F.zone))));
     } else parts.push(nightsPanel(rows));
     parts.push(el("div", {class: "foot"}, full ? el("span", {class: "small"}, "That's every recorded run.")
       : el("button", {disabled: loading, onclick: loadMore}, loading ? "Loading…" : `Load ${PAGE} older`)));
   }
   $("#app").replaceChildren(...parts);
+  if (jump) { const n = document.getElementById("ev-" + jump); if (n) n.scrollIntoView({block: "start"}); if (n || eventsLoaded) jump = ""; }
+}
+
+// ---- calendar
+// upcoming events first (soonest first), then past ones, newest first
+function calEvents() {
+  const today = dayStr(new Date());
+  return EVENTS.filter(e => !F.gid || e.gid === F.gid).sort((a, b) => {
+    const ua = a.date >= today, ub = b.date >= today;
+    return ua !== ub ? (ua ? -1 : 1) : ua ? a.date.localeCompare(b.date) || a.id.localeCompare(b.id) : b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
+  });
+}
+
+function toggleEvent(ev) {
+  if (OPEN.delete(ev.id)) { if (hashMatch("e") === ev.id) history.replaceState(null, "", location.pathname + location.search); lastE = null; }
+  else { OPEN.add(ev.id); history.replaceState(null, "", "#e=" + encodeURIComponent(ev.id)); lastE = ev.id; }
+  render();
+}
+
+function countChips(ev) {
+  const rh = rhOf(ev);
+  if (!ev.eventId) return el("span", {class: "mute"}, "-");
+  if (rh === undefined || rh === "loading") return el("span", {class: "mute"}, rh ? "Loading…" : "");
+  if (!rh) return el("span", {class: "mute"}, "unavailable");
+  const n = {signed: 0, tentative: 0, late: 0, bench: 0, absent: 0};
+  for (const e of rh.list) n[kindOf({cls: e.cls, st: e.st})]++;
+  return el("span", {class: "chips"}, el("span", {class: "chip ok"}, `${n.signed} signed`),
+    n.tentative ? el("span", {class: "chip warn"}, `${n.tentative} tentative`) : null, n.late ? el("span", {class: "chip warn"}, `${n.late} late`) : null,
+    n.bench ? el("span", {class: "chip"}, `${n.bench} bench`) : null, n.absent ? el("span", {class: "chip no"}, `${n.absent} absent`) : null);
+}
+
+const byClsName = (a, b) => a.cls.localeCompare(b.cls) || (a.ch ? a.ch.name : a.nick).localeCompare(b.ch ? b.ch.name : b.nick);
+function signRow(e) {
+  const color = `color:var(--${e.cls})`;
+  return el("div", {class: "srow"},
+    e.ch ? el("a", {class: "nm", style: color, href: "armory.html#c=" + encodeURIComponent(charKey(e.ch.name)), title: e.ch.name}, e.ch.name) : el("span", {class: "nm mute", title: e.nick}, e.nick),
+    el("span", {class: "sp", style: color}, [e.cls === "Unknown" ? "" : e.cls, e.spec].filter(Boolean).join(" · ")),
+    el("span", {class: "nk small", title: e.nick}, e.ch ? e.nick : el("span", {class: "tag"}, "not linked")));
+}
+
+function eventBody(ev) {
+  const body = el("div", {class: "cbody"}), rh = rhOf(ev);
+  if (!ev.eventId) { body.append(el("div", {class: "pad"}, "This event has no Raid-Helper id.")); return body; }
+  if (rh === undefined || rh === "loading") { body.append(el("div", {class: "pad"}, "Loading sign-ups…")); return body; }
+  if (!rh) { body.append(el("div", {class: "pad"}, "Sign-ups unavailable (Raid-Helper didn't answer).")); return body; }
+  const en = entriesOf(ev, rh), sec = (title, list) => { if (list.length) body.append(el("div", {class: "sh"}, `${title} (${list.length})`), ...list.sort(byClsName).map(signRow)); };
+  for (const role of [...ROLES, "Other"]) sec(role, en.filter(e => e.kind === "signed" && e.role === role));
+  sec("Tentative", en.filter(e => e.kind === "tentative")); sec("Late", en.filter(e => e.kind === "late"));
+  sec("Bench", en.filter(e => e.kind === "bench")); sec("Absence", en.filter(e => e.kind === "absent"));
+  if (!en.length) body.append(el("div", {class: "pad"}, "Nobody has answered yet."));
+  const ros = ROSTER[ev.gid];
+  if (ros) {
+    const fams = new Set(en.map(e => e.fam).filter(Boolean));
+    const none = ros.filter(m => !fams.has(famOf(m.k)));
+    if (none.length) body.append(el("div", {class: "sh"}, `No answer (${none.length})`), el("div", {class: "chips", style: "padding-bottom:4px"},
+      none.map(m => el("span", {class: "chip", style: `color:var(--${m.cls})`}, m.name, m.bench ? el("span", {class: "small", style: "margin-left:4px"}, "bench") : null))));
+  }
+  return body;
+}
+
+function calPanel() {
+  const list = el("section", {class: "panel"}, el("div", {class: "crow hd"}, el("span", {}, "Date"), el("span", {}, "Time"), el("span", {}, "Raid group"),
+    el("span", {}, "Event"), el("span", {}, "Sign-ups"), el("span", {class: "lk"}, "Links")));
+  const evs = calEvents(), today = dayStr(new Date());
+  evs.filter(e => e.date >= today).slice(0, 3).forEach(rhEnsure);
+  for (const ev of evs) {
+    const open = OPEN.has(ev.id), d = parseDay(ev.date), rh = rhOf(ev);
+    if (open) rhEnsure(ev);
+    const links = [ev.url ? el("a", {href: ev.url, target: "_blank", rel: "noopener noreferrer", onclick: e => e.stopPropagation()}, "Discord") : null,
+      runsOf(ev).map(r => el("a", {href: "#r=" + encodeURIComponent(r.id), onclick: e => { e.stopPropagation(); fromList = true; }}, "Run"))];
+    list.append(el("div", {class: "evw", id: "ev-" + ev.id}, el("div", {class: "crow" + (open ? " open" : ""), tabindex: "0", role: "button", "aria-expanded": String(open),
+      onclick: () => toggleEvent(ev), onkeydown: e => { if (e.key === "Enter") toggleEvent(ev); }},
+      el("span", {class: "dt"}, dayText(ev.date), ev.date >= today ? el("span", {class: "tag need", style: "margin-left:6px"}, "upcoming") : null),
+      el("span", {class: "wd"}, d.toLocaleDateString(undefined, {weekday: "short"}) + (rh && rh !== "loading" && rh.start ? " " + hhmm(rh.start) : "")),
+      el("span", {class: "grp", title: gidName(ev.gid)}, gidName(ev.gid)), el("span", {class: "ti", title: ev.title}, ev.title || "-"),
+      el("span", {class: "cn"}, countChips(ev)), el("span", {class: "lk"}, links)), open ? eventBody(ev) : null));
+  }
+  if (!evs.length) list.append(el("div", {class: "msg", style: "margin:24px auto"}, "No raid events yet."));
+  return list;
 }
 
 // ---- detail
@@ -567,8 +899,7 @@ function lootSection(r) {
     for (const a of list) {
       const t = new Date(a.t * 1000), it = a.itemID, nm = ITEM_NAMES[it];
       sec.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: t.toLocaleString()}, el("span", {class: "t"}, hhmm(a.t)),
-        el("span", {class: "item"}, it ? el("a", {href: ITEM_URL(it), target: "_blank", rel: "noopener noreferrer",
-          style: nm && QUALITY[nm.q] ? `color:${QUALITY[nm.q]}` : "color:#8fb8ff"}, itemName(it)) : itemName(0)),
+        el("span", {class: "item"}, it ? itemAnchor(it, nm) : itemName(0)),
         el("span", {class: "win", style: `color:var(--${cls[fold(a.winner)] || "Unknown"})`}, a.winner),
         el("span", {class: "ans"}, answerTag(a)),
         el("span", {class: "boss"}, a.boss || a.instance,
@@ -608,6 +939,40 @@ function consSection(r) {
   return sec;
 }
 
+// who signed up (Raid-Helper) against who was in the run's attendance snapshots, per linked event
+function signupsSection(r) {
+  const sec = el("section", {class: "panel"}, el("h2", {}, "Sign-ups")), evs = eventsOf(r);
+  if (!evs.length) { sec.append(el("div", {class: "pad"}, eventsLoaded ? "No raid event linked to this run." : "Loading sign-ups…")); return sec; }
+  for (const ev of evs) {
+    rhEnsure(ev);
+    const rh = rhOf(ev);
+    sec.append(el("div", {class: "evh"}, merged(r) ? el("span", {class: "tag grp"}, gidName(ev.gid)) : null, el("b", {}, ev.title || "Raid event"),
+      el("a", {class: "small", href: "#e=" + encodeURIComponent(ev.id)}, "Open in the calendar →")));
+    if (!ev.eventId || rh === undefined || rh === "loading" || !rh) {
+      sec.append(el("div", {class: "pad"}, !ev.eventId ? "This event has no Raid-Helper id." : rh === null ? "Sign-ups unavailable (Raid-Helper didn't answer)." : "Loading…"));
+      continue;
+    }
+    const en = entriesOf(ev, rh), came = new Map();
+    for (const a of r.attendees) {
+      const k = fold(a.name), g = a.g || MEMBER[k] || r.gid;
+      if (a.seen > 0 && g === ev.gid) came.set(famOf(k), a);
+    }
+    const asked = new Set(en.map(e => e.fam).filter(Boolean));
+    const yes = en.filter(e => (e.kind === "signed" || e.kind === "tentative" || e.kind === "late") && e.fam);
+    const nm = e => e.ch.name + (e.kind === "tentative" || e.kind === "late" ? ` (${e.kind})` : "");
+    const chips = list => list.length ? list.map(([n, cls, extra, nick]) => el("span", {class: "chip", title: nick || n, style: `color:var(--${cls})`}, n, extra ? el("span", {class: "small", style: "margin-left:4px"}, extra) : null)) : el("span", {class: "mute"}, "-");
+    const row = (label, list) => el("div", {class: "cg"}, el("span", {class: "gl"}, `${label} (${list.length})`), el("span", {class: "chips"}, chips(list)));
+    const mk = e => [nm(e), e.ch.cls, came.has(e.fam) && (e.kind === "bench" || e.kind === "absent") ? "came" : "", e.nick];
+    const unlinked = en.filter(e => !e.fam);
+    sec.append(row("Signed and came", yes.filter(e => came.has(e.fam)).map(mk)), row("Signed but didn't come", yes.filter(e => !came.has(e.fam)).map(mk)),
+      row("Came without signing up", [...came].filter(([f]) => !asked.has(f)).map(([, a]) => [a.name, a.cls, ""])),
+      row("Benched (Raid-Helper)", en.filter(e => e.kind === "bench" && e.fam).map(mk)), row("Absence noted", en.filter(e => e.kind === "absent" && e.fam).map(mk)));
+    if (unlinked.length) sec.append(el("div", {class: "consnote"}, `${unlinked.length} sign-up${unlinked.length === 1 ? "" : "s"} couldn't be linked to a character and ${unlinked.length === 1 ? "isn't" : "aren't"} compared: ${unlinked.map(e => e.nick).join(", ")}`));
+    sec.append(el("div", {class: "consnote"}, "Attendance is what the officer's addon saw. A person who played another character counts as there."));
+  }
+  return sec;
+}
+
 function renderDetail(id) {
   $("#count").textContent = "";
   const back = el("div", {}, el("button", {onclick: () => { if (fromList) history.back(); else location.hash = ""; }}, "← All raid runs"), el("div", {style: "height:12px"}));
@@ -624,7 +989,7 @@ function renderDetail(id) {
     el("span", {class: "spacer"}),
     r.wcl ? el("a", {class: "btn", href: r.wcl, target: "_blank", rel: "noopener noreferrer"}, "Warcraft Logs") : null),
     bossesSection(r), attendanceSection(r), lootSection(r), consSection(r),
-    el("section", {class: "panel"}, el("h2", {}, "Sign-ups"), el("div", {class: "pad"}, "Sign-up comparison appears here once raid events are published."))];
+    signupsSection(r)];
   $("#app").replaceChildren(...parts);
   loadLoot(r); loadCons(r);
 }
@@ -637,13 +1002,17 @@ function render() {
 addEventListener("hashchange", route);
 db = getFirestore(initializeApp(firebaseConfig));
 loadRoster().then(() => { if (!preview) render(); });
+loadEvents().then(() => { if (!preview) route(); });
 loadMore();
 
 // local testing with sample data (no Firestore):
-//   raidsPreview({raids: [<raid docs, each with id>], loot: [<loot docs>], consumes: [<consumes docs, each with id>], roster: <rosters/main doc>, lootFail: [<loot ids whose fetch fails>]})
-window.raidsPreview = ({raids = [], loot = [], consumes = [], roster = null, lootFail = []} = {}) => {
+//   raidsPreview({raids: [<raid docs, each with id>], loot: [<loot docs>], consumes: [<consumes docs, each with id>], roster: <rosters/main doc>, lootFail: [<loot ids whose fetch fails>],
+//     events: [<raidEvents docs, each with id>], rh: {<eventId>: <Raid-Helper event JSON>}, guild: <guild/roster doc>})
+window.raidsPreview = ({raids = [], loot = [], consumes = [], roster = null, lootFail = [], events = [], rh = {}, guild = null} = {}) => {
   preview = true;
   if (roster) setRoster(roster);
+  if (guild) setGuild(guild);
+  eventsLoaded = true; EVENTS = events.map(d => cleanEvent(d.id, d)).filter(Boolean); RH = Object.create(null); RHP = rh; OPEN.clear();
   RAIDS = []; EXTRA = Object.create(null); LOOT = Object.create(null); CONS = Object.create(null); PCONS = Object.create(null);
   ITEM_NAMES = Object.create(null);
   PRAW = loot.map((d, i) => Object.assign({}, d, {id: d.id || "p" + i})); PFAIL = new Set(lootFail); CHIP = {id: "", gid: ""};

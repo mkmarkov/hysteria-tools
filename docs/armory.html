@@ -97,6 +97,7 @@ main{max-width:1040px;margin:0 auto;padding:16px}
 // Raid groups come from rosters/main (state.groups[].slots[].char, benched included).
 import { firebaseConfig } from "./firebase-config.js";
 import { BETTER, WEAKER } from "./armory-data.js?v=3";
+import { itemInfo, peekItem, itemUrl as ITEM_URL, iconUrl as ICON_URL, QUALITY, getTip, once, cacheGet, cacheSet } from "./items.js?v=2";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, getDocs, doc, getDoc, query, where, documentId } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -114,15 +115,9 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 
-const ENV = {forever: 16, classic: 4}; // Wowhead dataEnv of each database
-const ITEM_URL = (id, db) => `https://www.wowhead.com/${db === "classic" ? "classic" : "forever"}/item=${id}`;
-const TIP_URL = (id, db, ench) => `https://nether.wowhead.com/tooltip/item/${id}?dataEnv=${ENV[db]}&locale=0${ench ? "&ench=" + ench : ""}`;
-const ICON_URL = icon => `https://wow.zamimg.com/images/wow/icons/medium/${icon}.jpg`;
-const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
 const ITEM_NAMES = {}; // itemID -> {n, q} from the loot awards (fallback)
 const INFO = {}; // itemID -> {n, q, i, db} from Wowhead, null = not found
 const ENCH = {}; // enchant id -> text, null = lookup failed
-const CACHE = "hysteriaArmory.v1.";
 // inventory slot numbers, in display order; 3rd = enchant: 2 warn when missing, 1 only show when enchanted
 const SLOTS = [
   [1, "Head", 2], [2, "Neck"], [3, "Shoulder", 2], [15, "Back", 2], [5, "Chest", 2], [9, "Wrist", 2], [10, "Hands", 2],
@@ -233,44 +228,7 @@ const parseItem = s => {
   return /^\d{1,12}$/.test(p[1] || "") ? {id: p[1], ench: /^\d{1,7}$/.test(p[2] || "") && Number(p[2]) > 0 ? String(Number(p[2])) : ""} : null;
 };
 
-const cacheGet = k => { try { return JSON.parse(localStorage.getItem(CACHE + k)); } catch (e) { return null; } };
-const cacheSet = (k, v) => { try { localStorage.setItem(CACHE + k, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } };
-
-// null = Wowhead does not know the id (404); any other failure throws so nothing gets cached
-async function getTip(id, db, ench) {
-  const r = await fetch(TIP_URL(id, db, ench), typeof AbortSignal.timeout === "function" ? {signal: AbortSignal.timeout(8000)} : {});
-  if (r.status === 404) return null;
-  if (!r.ok) throw new Error("Wowhead " + r.status);
-  return r.json();
-}
-const PENDING = new Map(); // in-flight lookups, shared so the same id is never requested twice at once
-const once = (key, fn) => {
-  if (!PENDING.has(key)) PENDING.set(key, fn().finally(() => PENDING.delete(key)));
-  return PENDING.get(key);
-};
-
-// only a plain name, a quality number and a safe icon file name are kept from Wowhead's answer
-function cleanInfo(j, db) {
-  if (!j || typeof j.name !== "string" || !j.name.trim()) return null;
-  const q = Number.isInteger(j.quality) && j.quality >= 0 && j.quality <= 7 ? j.quality : 1;
-  const i = typeof j.icon === "string" && j.icon.length <= 80 && /^[a-z0-9_\-]+$/i.test(j.icon) ? j.icon : "";
-  return {n: j.name.trim().slice(0, 100), q, i, db};
-}
-
-const loadItem = id => id in INFO ? null : once("i" + id, () => fetchItem(id));
-async function fetchItem(id) {
-  if (id in INFO) return;
-  const hit = cacheGet("i" + id);
-  const cached = hit && cleanInfo({name: hit.n, quality: hit.q, icon: hit.i}, hit.db === "classic" ? "classic" : "forever");
-  if (cached) { INFO[id] = cached; return; }
-  try {
-    for (const dbName of ["forever", "classic"]) {
-      const info = cleanInfo(await getTip(id, dbName), dbName);
-      if (info) { INFO[id] = info; cacheSet("i" + id, info); return; }
-    }
-    INFO[id] = null;
-  } catch (e) { /* offline or blocked: the name stays "Item <id>" and is retried next visit */ }
-}
+const loadItem = id => id in INFO ? null : itemInfo(id).then(i => { if (i) INFO[id] = {n: i.name, q: i.quality, i: i.icon, db: i.db}; else if (peekItem(id) === null) INFO[id] = null; });
 
 // enchant line of the tooltip, e.g. "All Stats +4": the span that holds the <!--ee...--> marker comment
 function enchLine(j) {

@@ -96,6 +96,7 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
 // changes; a taken-back award is a revision with void: true and isn't shown). Votes and notes are never uploaded. Newest first, grouped by raid night (the loot session `sid`).
 // Filters work on the loaded awards; "Load older" fetches the next page.
 import { firebaseConfig } from "./firebase-config.js";
+import { itemAnchor } from "./items.js?v=2";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, query, orderBy, limit, startAfter, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -139,7 +140,7 @@ const dayText = d => d.toLocaleDateString(undefined, {weekday: "short", year: "n
 const hhmm = d => d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"});
 const itemId = a => a.itemID || Number((/^item:(\d+)/.exec(a.item || "") || [])[1]) || 0;
 const itemName = id => (ITEM_NAMES[id] && ITEM_NAMES[id].n) || (id ? `Item ${id}` : "Unknown item");
-const itemLink = id => el("a", {href: ITEM_URL(id), target: "_blank", rel: "noopener",
+const itemLink = (id, icon = true) => icon ? itemAnchor(id, ITEM_NAMES[id]) : el("a", {href: ITEM_URL(id), target: "_blank", rel: "noopener",
   style: ITEM_NAMES[id] && QUALITY[ITEM_NAMES[id].q] ? `color:${QUALITY[ITEM_NAMES[id].q]}` : null}, itemName(id));
 const groupName = a => (a.gid && GROUPS[a.gid]) || a.group || (a.gid ? "Former group" : "");
 const isOther = a => OTHER_REASONS.has(fold(a.reason));
@@ -452,7 +453,7 @@ function render() {
       el("span", {class: "item"},
         id ? itemLink(id) : itemName(0),
         rep.length ? el("span", {class: "rep"}, "replaces ", rep.map((r, j) => [j ? ", " : "",
-          itemLink(r)])) : null),
+          itemLink(r, false)])) : null),
       el("span", {class: "win", style: `color:var(--${clsOf(a.winner)})`, title: `Show everything ${a.winner} got`,
         onclick: () => { F.winner = a.winner; render(); scrollTo(0, 0); }}, a.winner),
       el("span", {class: "ans"}, answerTag(a)),
