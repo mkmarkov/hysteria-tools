@@ -96,7 +96,8 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
 // changes; a taken-back award is a revision with void: true and isn't shown). Votes and notes are never uploaded. Newest first, grouped by raid night (the loot session `sid`).
 // Filters work on the loaded awards; "Load older" fetches the next page.
 import { firebaseConfig } from "./firebase-config.js";
-import { itemAnchor } from "./items.js?v=2";
+import { itemAnchor, enableTooltips } from "./items.js?v=4";
+enableTooltips();
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, query, orderBy, limit, startAfter, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 

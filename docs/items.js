@@ -5,6 +5,18 @@ const TIP_URL = (id, db, ench) => `https://nether.wowhead.com/tooltip/item/${id}
 const CACHE = "hysteriaArmory.v1.";
 const PAR = 6; // most Wowhead lookups running at once
 
+// Hover tooltips: Wowhead's own embed script (supports the Forever database). Opt-in per page: pages with
+// officer sign-in never call this, so they run no third-party script.
+let tipsOn = false;
+export function enableTooltips() {
+  if (tipsOn) return;
+  tipsOn = true;
+  window.whTooltips = {colorLinks: false, iconizeLinks: false, renameLinks: false};
+  const s = document.createElement("script");
+  s.src = "https://wow.zamimg.com/js/tooltips.js"; s.defer = true; s.async = true;
+  document.head.appendChild(s);
+}
+
 export const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
 export const iconUrl = icon => `https://wow.zamimg.com/images/wow/icons/medium/${icon}.jpg`;
 export const itemUrl = (id, db) => `https://www.wowhead.com/${db === "classic" ? "classic" : "forever"}/item=${id}`;
@@ -82,6 +94,14 @@ export function itemAnchor(id, known) {
   const colour = q => { if (QUALITY[q]) nm.style.color = QUALITY[q]; };
   if (known) colour(known.q);
   a.append(ico, nm);
+  // touch: a tap on the icon only shows or hides Wowhead's tooltip; a tap on the name follows the link
+  let shown = false;
+  a.addEventListener("click", e => {
+    if (!tipsOn || !matchMedia("(hover: none), (pointer: coarse)").matches || nm.contains(e.target)) return;
+    e.preventDefault();
+    if (shown) a.dispatchEvent(new MouseEvent("mouseout", {bubbles: true}));
+    shown = !shown;
+  });
   const fill = info => {
     if (!info) return;
     a.href = itemUrl(id, info.db);

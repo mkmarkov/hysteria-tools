@@ -97,7 +97,8 @@ main{max-width:1040px;margin:0 auto;padding:16px}
 // Raid groups come from rosters/main (state.groups[].slots[].char, benched included).
 import { firebaseConfig } from "./firebase-config.js";
 import { BETTER, WEAKER } from "./armory-data.js?v=3";
-import { itemInfo, peekItem, itemUrl as ITEM_URL, iconUrl as ICON_URL, QUALITY, getTip, once, cacheGet, cacheSet } from "./items.js?v=2";
+import { enableTooltips, itemInfo, peekItem, itemUrl as ITEM_URL, iconUrl as ICON_URL, QUALITY, getTip, once, cacheGet, cacheSet } from "./items.js?v=4";
+enableTooltips();
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, getDocs, doc, getDoc, query, where, documentId } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -276,9 +277,9 @@ async function loadNames(c) {
   } catch (e) { /* names are optional */ }
 }
 
-function itemLink(id) {
+function itemLink(id, ench) {
   const w = INFO[id], n = w || ITEM_NAMES[Number(id)] || null;
-  return el("a", {href: ITEM_URL(id, w && w.db), target: "_blank", rel: "noopener"},
+  return el("a", {href: ITEM_URL(id, w && w.db), target: "_blank", rel: "noopener", "data-wowhead": /^\d{1,9}$/.test(String(ench)) ? "ench=" + ench : null},
     w && w.i ? el("img", {class: "ico", src: ICON_URL(w.i), alt: "", width: 28, height: 28, loading: "lazy", referrerpolicy: "no-referrer"}) : el("span", {class: "ico"}),
     el("span", {class: "iname", style: n && QUALITY[n.q] ? `color:${QUALITY[n.q]}` : null}, n ? n.n : `Item ${id}`));
 }
@@ -412,7 +413,7 @@ function renderDetail(c) {
   for (const [slot, label, canEnchant] of SLOTS) {
     const it = c.items[slot] ? parseItem(c.items[slot]) : null;
     gear.append(el("div", {class: "slot"}, el("span", {class: "sn"}, label),
-      el("span", {class: "it"}, it ? itemLink(it.id) : el("span", {class: "em"}, "empty")),
+      el("span", {class: "it"}, it ? itemLink(it.id, it.ench) : el("span", {class: "em"}, "empty")),
       enchStatus(slot, canEnchant, it, c.level)));
   }
   parts.push(gear);
