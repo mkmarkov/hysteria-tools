@@ -79,6 +79,20 @@ main{max-width:1040px;margin:0 auto;padding:16px}
   .row .cn,.row.hd .cn{display:none}
   .night{padding:8px 10px 10px}.ng{grid-template-columns:minmax(0,1fr);gap:2px}
 }
+@media (min-width:2800px){
+  html,body{font-size:16px}
+  .small,.row.hd,.ench,.chip,.ng .gl,.consnote{font-size:14px}
+  main{max-width:min(92vw,4200px)}
+  .ico{width:32px;height:32px}
+  .slot{min-height:44px}
+  main>.panel:has(>.row.hd){columns:2;column-gap:14px}
+  main>.panel:has(>.row.hd)>.row:not(.hd){break-inside:avoid}
+  main>.panel:has(>.row.hd)>.row.hd{column-span:all;width:calc(50% - 7px)}
+  main:has(>.panel.who){columns:2;column-gap:14px}
+  main:has(>.panel.who)>*{break-inside:avoid}
+  main:has(>.panel.who)>:nth-child(-n+3){column-span:all}
+  main:has(>.panel.who)>:nth-child(5){break-before:column}
+}
 </style>
 </head>
 <body>

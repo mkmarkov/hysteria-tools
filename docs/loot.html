@@ -35,9 +35,14 @@ main{max-width:1040px;margin:0 auto;padding:16px}
 .filters label{display:flex;gap:5px;align-items:center;font-size:13px;color:var(--muted);cursor:pointer}
 .night{padding:9px 14px 5px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 .night:first-child{border-top:none}
+.nightbox{display:contents}
+.nightbox>.night:first-child{border-top:1px solid var(--line)}
+.nightbox:first-child>.night:first-child{border-top:none}
 .night b{font-family:Cinzel,serif;color:var(--gold)}
 .e{display:grid;grid-template-columns:52px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr);gap:10px;align-items:baseline;padding:5px 14px;border-bottom:1px solid #20242d}
 .e:last-child{border-bottom:none}
+.nightbox>.e:last-child{border-bottom:1px solid #20242d}
+.nightbox:last-child>.e:last-child{border-bottom:none}
 .e .t{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .e .item{overflow-wrap:anywhere}
 .e .item a{color:#8fb8ff;text-decoration:none}
@@ -80,6 +85,17 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
   .e .win{grid-column:2}.e .ans{grid-column:3}.e .boss{grid-column:2/-1}
   .mh,.mr{grid-template-columns:minmax(0,1fr) 46px 92px;gap:6px;padding-left:10px;padding-right:10px}.mr .ls,.mh .ls{font-size:12px}
   .me{grid-template-columns:62px minmax(0,1fr);padding-left:14px}.me .item,.me .ans,.me .boss{grid-column:2}}
+@media (min-width:2800px){
+  html,body{font-size:16px}
+  .small,.e .rep,.mh,.mh button.sort,.note{font-size:14px}
+  .tag,.chip{font-size:13px}
+  main{max-width:min(92vw,4200px)}
+  main>.panel:has(.mh){max-width:2200px;margin-inline:auto}
+  main>.panel:has(.e):not(:has(.mh)){column-width:1100px;column-gap:0;column-rule:1px solid var(--line)}
+  .nightbox{display:block;break-inside:avoid}
+  .mh,.mr{grid-template-columns:minmax(0,2fr) 100px 180px}
+  .e .item img{width:28px!important;height:28px!important}
+}
 </style>
 </head>
 <body>
@@ -435,21 +451,22 @@ function render() {
   }
 
   const list = el("section", {class: "panel"});
-  let night = null;
+  let night = null, box = list;
   for (let i = 0; i < rows.length; i++) {
     const a = rows[i], d = toDate(a.t), k = nightKey(a);
     if (k !== night) {
       night = k;
       let n = 0; for (let j = i; j < rows.length && nightKey(rows[j]) === k; j++) n++;
       const where = [...new Set(rows.slice(i, i + n).map(x => x.instance).filter(Boolean))].join(", ");
-      list.append(el("div", {class: "night"}, el("b", {}, dayText(d)),
+      list.append(box = el("div", {class: "nightbox"}));
+      box.append(el("div", {class: "night"}, el("b", {}, dayText(d)),
         groupName(a) ? el("span", {}, groupName(a)) : null,
         where ? el("span", {class: "small"}, where) : null,
         el("span", {class: "small"}, `${n} item${n === 1 ? "" : "s"}`)));
     }
     const id = itemId(a);
     const rep = a.replaced.map(s => itemId({item: s})).filter(Boolean);
-    list.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: d.toLocaleString()},
+    box.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: d.toLocaleString()},
       el("span", {class: "t"}, hhmm(d)),
       el("span", {class: "item"},
         id ? itemLink(id) : itemName(0),

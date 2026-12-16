@@ -165,6 +165,14 @@ dialog::backdrop{background:#000a}
 @media (max-width:760px){.e{grid-template-columns:46px minmax(0,1fr) minmax(0,1fr)}.e .item{grid-column:2/-1}
   .e .win{grid-column:2}.e .ans{grid-column:3}.e .boss{grid-column:2/-1}
   .a{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.a .txt{grid-column:1/-1}}
+@media (min-width:2800px){
+  html,body{font-size:16px}
+  main{max-width:min(94vw,4800px)}
+  .board{display:block;columns:3;column-gap:28px}
+  .board>.col{display:contents}
+  .board .part{break-inside:avoid}
+  .board #sec-loot,.board #sec-schedule{break-before:column;margin-top:0}
+}
 </style>
 </head>
 <body class="ro">

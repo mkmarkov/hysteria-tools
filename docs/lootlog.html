@@ -55,6 +55,14 @@ details.s>summary:hover{background:var(--panel2)}
 .banner{padding:10px 14px;border-radius:8px;margin-bottom:12px;border:1px solid;background:#2b1e1e;border-color:#6b2f2f;color:#ffd0cc}
 @media (max-width:700px){main{padding:12px}.e{grid-template-columns:96px minmax(0,1fr)}.e .k{justify-self:start;max-width:100%}
   .e .txt,.e .meta{grid-column:1/-1}}
+@media (min-width:2800px){
+  html,body{font-size:16px}
+  .small,.e .meta{font-size:14px}
+  .k{font-size:13px}
+  main{max-width:min(92vw,4200px)}
+  .panel:has(details.s){columns:2;column-gap:0;column-rule:1px solid var(--line)}
+  details.s{break-inside:avoid}
+}
 </style>
 </head>
 <body>
