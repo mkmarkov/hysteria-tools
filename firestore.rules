@@ -316,6 +316,19 @@ service cloud.firestore {
         && request.resource.data.by == request.auth.uid
         && request.resource.data.at == request.time;
     }
+    // "Needs replacement" marks on raid group members (docs/replace.js): one document per marked character, deleted when
+    // the mark is cleared. Officers only, reading too: the roster is public and must not show who is to be replaced.
+    match /replaceMarks/{key} {
+      allow read, delete: if isOfficer();
+      allow create, update: if isOfficer() && key.size() <= 400
+        && request.resource.data.keys().hasOnly(['char', 'gid', 'by', 'at'])
+        && request.resource.data.char is string && request.resource.data.char.size() > 0
+        && request.resource.data.char.size() <= 48
+        && request.resource.data.gid is string && request.resource.data.gid.size() > 0
+        && request.resource.data.gid.size() <= 20
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.at == request.time;
+    }
     // Audit log (audit.html): one entry per change made on the site, written together with the change (docs/audit.js).
     // Append-only: nobody can edit or delete an entry, and who / uid / at must be the real officer, browser and time.
     // Officers only (entries name Discord members).

@@ -1,6 +1,6 @@
 # Rules tests (helper uploads)
 
-`rules-test/run.js` runs every case below against the local Firestore emulator (521 cases, all passing at the time of
+`rules-test/run.js` runs every case below against the local Firestore emulator (782 cases, all passing at the time of
 writing). It uses only the demo project `demo-hysteria` and made-up keys and names; it never touches the live project.
 
 ```
@@ -232,6 +232,23 @@ checked as one joined text.
 | officer | create | uploadedAt 23 hours old; start = end at 4000000000; rev 1000000 with 300 snapshots | allow |
 | officer | create, update | the maximal document: 40-character gid and id, 60-character group and zone, 20 bosses with 60-character names, 80 attendees with 48-character names, 300 snapshots, 73-character `wcl`, times at 4000000000, rev 1000000 | allow |
 | officer | create | the maximal document with 81 attendees, 21 bosses, or one 49-character name | deny |
+
+## replaceMarks ("needs replacement")
+
+One document per marked character, id = the encoded name in lower case. Officers only, reading too. `batch` = one commit as the
+page sends it, `at` set to the server time.
+
+| Who | Operation | Document | Expected |
+|---|---|---|---|
+| officer | batch | a mark and its audit entry; clearing a mark (delete) and its audit entry | allow |
+| officer 2 | batch | over an existing mark, another group | allow |
+| officer | batch | an accented name with an encoded id; a 48-character name with a 400-character id | allow |
+| officer | batch | a 401-character id | deny |
+| other, revoked, anon | batch, get, list | set, clear, read, list | deny |
+| officer 2 | get, list | an existing mark | allow |
+| officer | upsert | `at` = the browser's time instead of the server's | deny |
+| officer | batch | `by` = another officer's uid; an extra field | deny |
+| officer | batch | `char` empty, 49 characters, a number, missing; `gid` empty, 21 characters, a number, missing | deny |
 
 ## Closed
 

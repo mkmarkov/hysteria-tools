@@ -702,6 +702,34 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
 // closed
 T('attendance is closed (officer create)', 'off1', 'create', 'attendance', 'a1', { at: now, kind: 'boss', members: [] }, D);
 T('attendance is closed (officer read)', 'off1', 'get', 'attendance', 'a1', null, D);
+// "needs replacement" marks (docs/replace.js): officers only, reading too
+{
+  const mark = (over) => ({ char: 'Aldor', gid: 'g1', by: UIDS.off1, ...over });
+  const M = (label, who, data, expect, pre, id) => T('replace mark: ' + label, who, 'batch', 'replaceMarks', '', [['replaceMarks', id || 'aldor', data]], expect, pre);
+  const stored = [['replaceMarks', 'aldor', { ...mark(), at: 1 }]];
+  const log = (action, text) => ['audit', 'entry1', { who: 'Officer One', uid: UIDS.off1, area: 'roster', action, text, gid: 'g1' }];
+  T('replace mark: set together with its audit entry', 'off1', 'batch', 'replaceMarks', '',
+    [['replaceMarks', 'aldor', mark()], log('mark_replace', 'Marked Aldor (Priest) in PRIME as needs replacement')], A);
+  T('replace mark: cleared together with its audit entry', 'off1', 'batch', 'replaceMarks', '',
+    [['replaceMarks', 'aldor', null], log('clear_replace', 'Cleared "needs replacement" of Aldor (Priest) in PRIME')], A, stored);
+  M('set again by another officer, in another group', 'off2', mark({ by: UIDS.off2, gid: 'g2' }), A, stored);
+  M('accented name with a space, encoded id', 'off1', mark({ char: 'Élodie Marie' }), A, null, '%C3%A9lodie%20marie');
+  M('48-character name, 400-character id', 'off1', mark({ char: 'a'.repeat(48) }), A, null, 'a'.repeat(400));
+  M('401-character id', 'off1', mark(), D, null, 'a'.repeat(401));
+  for (const who of ['other', 'revoked', 'anon']) {
+    M('set by ' + who, who, mark({ by: UIDS[who] || 'x' }), D);
+    M('cleared by ' + who, who, null, D, stored);
+    T('replace mark: read by ' + who, who, 'get', 'replaceMarks', 'aldor', null, D, stored);
+    T('replace mark: listed by ' + who, who, 'list', 'replaceMarks', '', null, D, stored);
+  }
+  T('replace mark: read by an officer', 'off2', 'get', 'replaceMarks', 'aldor', null, A, stored);
+  T('replace mark: listed by an officer', 'off2', 'list', 'replaceMarks', '', null, A, stored);
+  T('replace mark: own time instead of the server time', 'off1', 'upsert', 'replaceMarks', 'aldor', mark({ at: now }), D);
+  for (const [n, over] of [['uid of another officer', { by: UIDS.off2 }], ['extra field', { note: 'x' }], ['empty name', { char: '' }],
+    ['49-character name', { char: 'a'.repeat(49) }], ['name a number', { char: 5 }], ['no name', { char: undefined }],
+    ['empty group', { gid: '' }], ['21-character group', { gid: 'g'.repeat(21) }], ['group a number', { gid: 1 }], ['no group', { gid: undefined }]])
+    M(n, 'off1', mark(over), D);
+}
 T('unknown collection is closed', 'off1', 'create', 'somethingelse', 'x', { a: 1 }, D);
 T('unknown collection read', 'anon', 'get', 'somethingelse', 'x', null, D);
 
@@ -714,6 +742,11 @@ async function act(c) {
     case 'createx': return call(c.who, 'PATCH', p + '?currentDocument.exists=false', body);
     case 'upsert': return call(c.who, 'PATCH', p, body);
     case 'update': return call(c.who, 'PATCH', p + '?currentDocument.exists=true', body);
+    // writes of a browser batch: c.data = [[collection, id, fields | null = delete], ...]; `at` is set to the server time
+    case 'batch': return call(c.who, 'POST', ':commit', { writes: c.data.map(([coll, id, d]) => {
+      const name = `projects/${PROJECT}/databases/(default)/documents/${coll}/${id}`;
+      return d ? { update: { name, fields: encFields(d) }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }] } : { delete: name };
+    }) });
     case 'get': return call(c.who, 'GET', p);
     case 'list': return call(c.who, 'GET', '/' + c.coll);
     case 'delete': return call(c.who, 'DELETE', p);
