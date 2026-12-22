@@ -1,6 +1,6 @@
 # Rules tests (helper uploads)
 
-`rules-test/run.js` runs every case below against the local Firestore emulator (782 cases, all passing at the time of
+`rules-test/run.js` runs every case below against the local Firestore emulator (817 cases, all passing at the time of
 writing). It uses only the demo project `demo-hysteria` and made-up keys and names; it never touches the live project.
 
 ```
@@ -249,6 +249,24 @@ page sends it, `at` set to the server time.
 | officer | upsert | `at` = the browser's time instead of the server's | deny |
 | officer | batch | `by` = another officer's uid; an extra field | deny |
 | officer | batch | `char` empty, 49 characters, a number, missing; `gid` empty, 21 characters, a number, missing | deny |
+
+## botconfig/chat (bot settings)
+
+Written as one whole document by `bot.html`. The rules check types and sizes; the bot checks the values.
+
+| Who | Operation | Document | Expected |
+|---|---|---|---|
+| officer, officer 2 | create, update | every field; only `updatedAt`; `boss_notes` and `roles_auto` kept from a loaded document | allow |
+| other, revoked, anon | create | every field | deny |
+| officer | create | an unknown field | deny |
+| officer | create | `log_channel_id` empty or 21 characters | allow |
+| officer | create | `log_channel_id` of 22 characters, a number, null, a list | deny |
+| officer | create | `consumables`, `consumable_casts`: empty, 80 names | allow |
+| officer | create | `consumables`, `consumable_casts`: 81 names, a string, a map, null | deny |
+| officer | create | `roles_auto` a string, null; `boss_notes` with 61 bosses, a list, a string | deny |
+| officer | create | `boss_notes` with 60 bosses | allow |
+| officer, anon | get | an existing document | allow, deny |
+| officer | create | `botconfig/status` | deny |
 
 ## Closed
 

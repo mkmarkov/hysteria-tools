@@ -23,7 +23,7 @@ button:disabled{opacity:.5;cursor:default}
 button.primary{background:#2a3b5c;border-color:#3d5687}
 button.danger{color:var(--danger)}
 button.link{background:none;border:none;color:var(--accent);padding:0 2px;font-size:12px}
-select,input[type=number],textarea{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+select,input[type=number],input[type=text],textarea{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
 a{color:#8fb8ff}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#12151b;position:sticky;top:0;z-index:5}
 h1{font-family:Cinzel,serif;font-size:20px;margin:0;color:var(--gold);letter-spacing:.5px}
@@ -51,6 +51,7 @@ main{max-width:760px;margin:0 auto;padding:16px}
 .rej{color:var(--danger)}
 input[type=range]{width:200px;accent-color:var(--accent)}
 input[type=number]{width:110px}
+input[type=text]{width:220px}
 textarea{width:100%;min-height:80px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
 .switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
 .foot{display:flex;gap:8px;align-items:center;padding:12px 14px;flex-wrap:wrap}
@@ -74,7 +75,7 @@ textarea{width:100%;min-height:80px;font-family:ui-monospace,Consolas,monospace;
 <main id="app"><div class="msg">Loading…</div></main>
 
 <script type="module">
-// Officer-only panel for the Discord bot's chat settings (hysteria-bot README → "Settings panel").
+// Officer-only panel for the Discord bot's chat and raid log settings (hysteria-bot README → "Settings panel").
 // The page writes overrides to Firestore botconfig/chat (only the fields that differ from the bot's
 // config.toml defaults); the bot reads them every ~15 s and reports what it applied in botconfig/status.
 // Access uses the roster's officer unlock (same Firebase sign-in); the Firestore rules enforce it.
@@ -108,6 +109,11 @@ const INTS = [
   ["cooldown_seconds", "Cooldown (seconds)", "Minimum time between replies in a channel"],
   ["max_per_10min", "Max replies per 10 min", "Cost ceiling; can only be lowered from the bot's config"],
 ];
+// parts of buff / cast names, one per line; shown only when the running bot reports them
+const PATTERNS = [
+  ["consumables", "Consumable buffs", "Buffs that count as consumables. Part of the name is enough, capitals don't matter."],
+  ["consumable_casts", "Potions and runes", "Casts that count as a potion or rune used. Part of the name is enough."],
+];
 const GROK_ONLY = ["model", "reasoning_effort", "temperature"];
 const OFFLINE_MS = 10 * 60 * 1000;
 const SNOWFLAKE = /^\d{17,20}$/;
@@ -130,7 +136,19 @@ const def = f => {
 };
 const cur = f => has(draft, f) ? draft[f] : def(f);
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-const fmt = v => v == null || v === "" ? "model default" : Array.isArray(v) ? (v.length ? v.join(", ") : "none") : String(v);
+const fmt = v => v == null || v === "" ? "model default" : Array.isArray(v) ? (v.length ? v.join(", ") : "none")
+  : typeof v === "object" ? `${Object.keys(v).length} entries` : String(v);
+const isPattern = f => PATTERNS.some(p => p[0] === f);
+// a field's value in words: long name lists as a count, no log channel as "none"
+const fmtField = (f, v) => f === "log_channel_id" ? (v || "none")
+  : isPattern(f) && Array.isArray(v) ? (v.length === 1 ? "1 name" : `${v.length} names`) : fmt(v);
+// a change for the audit log; name lists as what was added and removed
+function changeText(f, was, now, reset) {
+  if (!isPattern(f)) return `${f} ${reset ? "→ default" : fmtField(f, now)}`;
+  const a = was || [], b = now || [], add = b.filter(x => !a.includes(x)), del = a.filter(x => !b.includes(x));
+  return `${f} ${reset ? "→ default" : fmtField(f, now)}` + (add.length ? `, added ${add.join(", ")}` : "")
+    + (del.length ? `, removed ${del.join(", ")}` : "");
+}
 function setField(f, v) { draft[f] = v; dirty = true; render(); }
 function resetField(f) { delete draft[f]; dirty = true; render(); }
 
@@ -142,8 +160,8 @@ function fieldRow(f, label, help, control) {
     el("div", {class: "lbl"}, label, el("div", {class: "help"}, help)),
     el("div", {class: "ctl"}, control),
     el("div", {class: "meta"},
-      el("span", {}, "Default: " + fmt(def(f))),
-      STATUS && STATUS.values && has(STATUS.values, f) ? el("span", {}, "· Bot uses: " + fmt(STATUS.values[f])) : null,
+      el("span", {}, "Default: " + fmtField(f, def(f))),
+      STATUS && STATUS.values && has(STATUS.values, f) ? el("span", {}, "· Bot uses: " + fmtField(f, STATUS.values[f])) : null,
       draftOvr ? el("span", {class: "ovr", title: "Overrides the bot's config.toml"}, "overridden") : null,
       changed ? el("span", {class: "chg"}, "unsaved") : null,
       draftOvr ? el("button", {class: "link", onclick: () => resetField(f)}, "reset to default") : null,
@@ -221,7 +239,29 @@ function render() {
      bad.length ? el("div", {class: "rej small"}, "Not channel IDs (17–20 digits): " + bad.join(", ")) : null,
      ids.length > 50 ? el("div", {class: "rej small"}, `Too many channels (${ids.length}/50)`) : null]));
 
-  const invalid = bad.length > 0 || ids.length > 50;
+  let invalid = bad.length > 0 || ids.length > 50;
+
+  // raid logs: an older bot doesn't report these fields and would ignore them, so they aren't offered then
+  const known = f => has(STATUS.defaults || {}, f), logRows = [];
+  if (known("log_channel_id")) {
+    const id = cur("log_channel_id") || "", badId = id !== "" && !SNOWFLAKE.test(id);
+    invalid = invalid || badId;
+    logRows.push(fieldRow("log_channel_id", "Log channel", "Discord channel ID where Warcraft Logs posts new reports. Empty = only the guild's report list.",
+      [el("input", {type: "text", inputmode: "numeric", spellcheck: "false", value: id, placeholder: "none",
+         onchange: e => setField("log_channel_id", e.target.value.trim())}),
+       badId ? el("div", {class: "rej small"}, "Not a channel ID (17–20 digits)") : null]));
+  }
+  const [maxNames, maxLen] = lim.max_patterns || [80, 60];
+  for (const [f, label, help] of PATTERNS) {
+    if (!known(f)) continue;
+    const list = cur(f) || [], long = list.filter(x => x.length > maxLen);
+    invalid = invalid || long.length > 0 || list.length > maxNames;
+    logRows.push(fieldRow(f, label, `${help} One per line, up to ${maxNames}.`,
+      [el("textarea", {spellcheck: "false", style: "min-height:160px", value: list.join("\n"),
+         onchange: e => setField(f, uniqueNames(e.target.value))}),
+       long.length ? el("div", {class: "rej small"}, `Too long (up to ${maxLen} characters): ` + long.join(", ")) : null,
+       list.length > maxNames ? el("div", {class: "rej small"}, `Too many names (${list.length}/${maxNames})`) : null]));
+  }
   const applied = Number(STATUS.appliedAt) || 0;
   $("#chatBox").replaceChildren(...banners,
     el("section", {class: "panel"},
@@ -229,6 +269,8 @@ function render() {
         el("span", {class: "small"}, (grok ? "Provider: Grok" : `Provider: ${STATUS.provider || "?"} · model settings only apply with Grok`)
           + (applied ? ` · last applied ${new Date(applied).toLocaleString()}` : ""))),
       rows,
+      logRows.length ? [el("div", {class: "phead", style: "border-top:1px solid var(--line)"}, el("span", {class: "ttl"}, "Raid logs"),
+        el("span", {class: "small"}, "Used by the bot's answers about raids. The raid history page counts consumables with its own list.")), ...logRows] : null,
       el("div", {class: "foot"},
         el("button", {class: "primary", disabled: !dirty || saving || invalid, onclick: save}, saving ? "Saving…" : "Save"),
         el("button", {disabled: !dirty || saving, onclick: () => { draft = {...CHAT}; dirty = false; saveNote = null; render(); }}, "Discard changes"),
@@ -236,6 +278,12 @@ function render() {
         el("button", {disabled: saving || !Object.keys(draft).length, title: "Remove every override; the bot goes back to config.toml",
           onclick: () => { if (confirm("Reset every setting to the bot's defaults? Press Save afterwards.")) { draft = {}; dirty = true; render(); } }},
           "Reset all to defaults"))));
+}
+
+// one name per line: trimmed, no empty lines, no doubles (the bot ignores capitals)
+function uniqueNames(text) {
+  const seen = new Set();
+  return text.split(/\r?\n/).map(s => s.trim()).filter(s => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
 }
 
 async function save() {
@@ -247,8 +295,9 @@ async function save() {
   try {
     savedAt = Date.now();
     const changed = [...new Set([...Object.keys(out), ...Object.keys(CHAT)])].filter(k => !same(out[k], CHAT[k]));
-    await saveLogged(CHAT_REF, {...out, updatedAt: serverTimestamp()}, "chat_settings", "Bot chat settings: "
-      + (changed.map(k => `${k} ${has(out, k) ? fmt(out[k]) : "→ default"}`).join("; ") || "saved, no change"));
+    const before = k => has(CHAT, k) ? CHAT[k] : def(k);
+    await saveLogged(CHAT_REF, {...out, updatedAt: serverTimestamp()}, "chat_settings", "Bot settings: "
+      + (changed.map(k => changeText(k, before(k), has(out, k) ? out[k] : def(k), !has(out, k))).join("; ") || "saved, no change"));
     draft = out; dirty = false;
     saveNote = el("div", {class: "banner warn"}, "Saved. Waiting for the bot to apply it (up to ~15 s)…");
   } catch (e) {
