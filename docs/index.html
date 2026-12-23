@@ -74,6 +74,8 @@ body.nobench #bench{display:none}
 .badge.alt{color:#c9a6ff;border-color:#4b3a6b}
 .badge.where{color:var(--gold);border-color:#5b4b23;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .badge.warn{color:#ffb35c;border-color:#6b4a23}
+.badge.repl{color:#ff8f8a;border-color:#7a2f2f;background:#2b1a1a}
+button.icon.on.replbtn{color:#ff8f8a}
 /* level (below 60, from the latest guild sync) and guild rank */
 .lvl{font-size:10px;font-weight:700;line-height:14px;min-width:18px;height:16px;padding:0 3px;border-radius:8px;text-align:center;flex:none;color:#ffd9a0;background:#3a2c14;border:1px solid #6b4a23}
 .rank{font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid var(--line);color:var(--muted);flex:none;max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -375,6 +377,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { initializeFirestore, doc, collection, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { officerAccess } from "./officer.js?v=2";
 import { auditEntry, auditRef } from "./audit.js";
+import { replaceMarks, markTip } from "./replace.js";
 let access = null; // officer sign-in (startAuth)
 
 const ROLE = {
@@ -541,6 +544,13 @@ async function op(body) {
 let APP = null, officer = false;
 function firebaseApp() { return APP || (APP = initializeApp(firebaseConfig)); }
 const canEdit = () => officer;
+// "needs replacement" marks: officers only, kept outside the public roster (replace.js)
+const marks = replaceMarks(() => { if (S) requestRender(); });
+async function toggleReplace(g, x) {
+  const on = !marks.get(g.id, x.name);
+  try { if (await marks.set(db, access, {name: x.name, cls: x.cls, gid: g.id, group: g.name}, on)) toast(on ? `${x.name}: needs replacement` : `${x.name}: mark cleared`, true); }
+  catch (e) { toast("Could not save: " + (e.message || e)); }
+}
 function setOfficer(on) {
   officer = on;
   document.body.classList.toggle("ro", !on);
@@ -549,6 +559,7 @@ function setOfficer(on) {
   b.textContent = on ? "✎ Editing · Lock" : "🔒 View only · Officer unlock";
   b.title = on ? "Lock editing on this browser" : "Officers: unlock editing with the officer key";
   watchPending(on);
+  if (!on) marks.close(); else if (LOCAL) marks.openLocal(); else marks.open(db);
   if (S) requestRender();
 }
 function startAuth() {
@@ -911,6 +922,7 @@ function renderGroup(g) {
   }
   for (const x of all) if (x.person) (perPerson[x.person] = perPerson[x.person] || []).push(x.name);
   const leaderX = g.leader && all.find(x => x.name === g.leader);
+  const toReplace = marks.count(g.id, all.map(x => x.name));
   const bar = el("div", {class:"bar"}, Object.keys(CLASSES).filter(c => byCls[c]).map(c =>
     el("div", {style:`background:var(--${c});width:${100 * byCls[c] / g.size}%`, title:`${clsLabel(c)}: ${byCls[c]}`})));
 
@@ -934,7 +946,8 @@ function renderGroup(g) {
       el("span", {style:"color:var(--tank)"}, "Tanks ", el("b", {}, String(counts.tank))),
       el("span", {style:"color:var(--heal)"}, "Healers ", el("b", {}, String(counts.heal))),
       el("span", {style:"color:var(--dps)"}, "DPS ", el("b", {}, String(counts.dps))),
-      counts.unknown ? el("span", {style:"color:var(--Unknown)"}, "? ", el("b", {}, String(counts.unknown))) : null),
+      counts.unknown ? el("span", {style:"color:var(--Unknown)"}, "? ", el("b", {}, String(counts.unknown))) : null,
+      toReplace ? el("span", {style:"color:#ff8f8a", title:"Members marked as needs replacement, bench included (only officers see this)"}, "To replace ", el("b", {}, String(toReplace))) : null),
     bar,
     el("div", {class:"clsgrid"}, Object.keys(CLASSES).filter(c => c !== "Unknown" || byCls[c]).map(c =>
       el("span", {style: byCls[c] ? "" : "opacity:.4"}, el("b", {style:`color:var(--${c})`}, clsLabel(c)), " " + (byCls[c] || 0)))),
@@ -972,7 +985,7 @@ function renderGroup(g) {
 function renderSlot(g, x, dup) {
   const {s, gc} = x, cls = x.cls;
   const isLeader = g.leader === x.name;
-  const flagged = !!s.old, gone = unsynced(s);
+  const flagged = !!s.old, gone = unsynced(s), mark = marks.get(g.id, x.name);
   // the spec this member plays in this raid; an old-list entry may also change class (the old list could be wrong)
   const classes = flagged ? Object.keys(CLASSES) : [cls];
   const spec = el("select", {title: flagged ? "Change class / spec" : "Change spec for this raid", onchange: e => {
@@ -983,7 +996,7 @@ function renderSlot(g, x, dup) {
   const note = flagged ? "From the old player list — not linked to a guild character yet"
     : gone ? NOSYNC_TIP : null;
   const tip = (gc ? charTip(gc) : `${x.name}\n${cls === "Unknown" ? "Class unknown" : cls}`) + `\nPlays: ${specLabel(s.spec)}` + (note ? "\n" + note : "")
-    + (dup ? "\nSame Discord member as " + dup.join(", ") : "");
+    + (dup ? "\nSame Discord member as " + dup.join(", ") : "") + (mark ? "\n" + markTip(mark) : "");
   const row = el("div", {class:"slot" + (isLeader ? " isleader" : "") + (s.bench ? " benched" : "") + (flagged || gone ? " flag" : ""),
       draggable: canEdit() ? "true" : false, title: tip, ondragstart: e => dragData(e, {t:"slot", sid:s.id})},
     el("span", {class:"role " + roleOf(cls, s.spec)}),
@@ -991,12 +1004,16 @@ function renderSlot(g, x, dup) {
               : el("span", {class:"specicons"}, classIcon(cls), specIcon(cls, s.spec)),
     isLeader ? el("span", {class:"crown", title:"Raid leader"}, "♛") : null,
     el("span", {class:"name", style:`color:var(--${cls})`}, x.name),
+    mark ? el("span", {class:"badge repl", title: markTip(mark)}, "replace") : null,
     levelBadge(gc),
     flagged ? el("span", {class:"badge warn", title: note}, "old name") : gone ? el("span", {class:"badge warn", title: note}, "not in guild") : null,
     dup ? el("span", {class:"badge warn", title:"Same Discord member as " + dup.join(", ")}, "2×") : null,
     el("span", {class:"acts editonly"},
       el("button", {class:"icon crownbtn" + (isLeader ? " on" : ""), title: isLeader ? "Unset raid leader" : "Make raid leader",
         onclick: () => op({op:"setLeader", gid:g.id, name: isLeader ? null : x.name})}, "♛"),
+      marks.ready() ? el("button", {class:"icon replbtn" + (mark ? " on" : ""), "aria-pressed": mark ? "true" : "false",
+        title: mark ? "Clear \"needs replacement\"" : "Mark as needs replacement (only officers see this)",
+        onclick: () => toggleReplace(g, x)}, "⚑") : null,
       el("button", {class:"icon", title: flagged ? "Link to a guild character" : "Change to another guild character", onclick: () => openLink(s)}, "🔗"),
       el("button", {class:"icon", title: s.bench ? "Move into the raid" : "Move to bench / rotation",
         onclick: () => op({op:"move", sid:s.id, gid:g.id, bench: !s.bench})}, s.bench ? "⇡" : "⇣"),

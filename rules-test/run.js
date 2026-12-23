@@ -702,6 +702,67 @@ const A = 'allow', D = 'deny', R = 'refused';   // refused = the REST layer says
 // closed
 T('attendance is closed (officer create)', 'off1', 'create', 'attendance', 'a1', { at: now, kind: 'boss', members: [] }, D);
 T('attendance is closed (officer read)', 'off1', 'get', 'attendance', 'a1', null, D);
+// "needs replacement" marks (docs/replace.js): officers only, reading too
+{
+  const mark = (over) => ({ char: 'Aldor', gid: 'g1', by: UIDS.off1, ...over });
+  const M = (label, who, data, expect, pre, id) => T('replace mark: ' + label, who, 'batch', 'replaceMarks', '', [['replaceMarks', id || 'aldor', data]], expect, pre);
+  const stored = [['replaceMarks', 'aldor', { ...mark(), at: 1 }]];
+  const log = (action, text) => ['audit', 'entry1', { who: 'Officer One', uid: UIDS.off1, area: 'roster', action, text, gid: 'g1' }];
+  T('replace mark: set together with its audit entry', 'off1', 'batch', 'replaceMarks', '',
+    [['replaceMarks', 'aldor', mark()], log('mark_replace', 'Marked Aldor (Priest) in PRIME as needs replacement')], A);
+  T('replace mark: cleared together with its audit entry', 'off1', 'batch', 'replaceMarks', '',
+    [['replaceMarks', 'aldor', null], log('clear_replace', 'Cleared "needs replacement" of Aldor (Priest) in PRIME')], A, stored);
+  M('set again by another officer, in another group', 'off2', mark({ by: UIDS.off2, gid: 'g2' }), A, stored);
+  M('accented name with a space, encoded id', 'off1', mark({ char: 'Élodie Marie' }), A, null, '%C3%A9lodie%20marie');
+  M('48-character name, 400-character id', 'off1', mark({ char: 'a'.repeat(48) }), A, null, 'a'.repeat(400));
+  M('401-character id', 'off1', mark(), D, null, 'a'.repeat(401));
+  for (const who of ['other', 'revoked', 'anon']) {
+    M('set by ' + who, who, mark({ by: UIDS[who] || 'x' }), D);
+    M('cleared by ' + who, who, null, D, stored);
+    T('replace mark: read by ' + who, who, 'get', 'replaceMarks', 'aldor', null, D, stored);
+    T('replace mark: listed by ' + who, who, 'list', 'replaceMarks', '', null, D, stored);
+  }
+  T('replace mark: read by an officer', 'off2', 'get', 'replaceMarks', 'aldor', null, A, stored);
+  T('replace mark: listed by an officer', 'off2', 'list', 'replaceMarks', '', null, A, stored);
+  T('replace mark: own time instead of the server time', 'off1', 'upsert', 'replaceMarks', 'aldor', mark({ at: now }), D);
+  for (const [n, over] of [['uid of another officer', { by: UIDS.off2 }], ['extra field', { note: 'x' }], ['empty name', { char: '' }],
+    ['49-character name', { char: 'a'.repeat(49) }], ['name a number', { char: 5 }], ['no name', { char: undefined }],
+    ['empty group', { gid: '' }], ['21-character group', { gid: 'g'.repeat(21) }], ['group a number', { gid: 1 }], ['no group', { gid: undefined }]])
+    M(n, 'off1', mark(over), D);
+}
+// bot settings (bot.html)
+{
+  const full = { enabled: true, model: 'some-model', reasoning_effort: 'low', temperature: 1.5, history: 20, recent_replies: 10,
+    flopped_replies: 8, cooldown_seconds: 15, max_per_10min: 40, channel_ids: ['123456789012345678'],
+    log_channel_id: '123456789012345678', consumables: ['flask of', 'well fed'], consumable_casts: ['dark rune'],
+    boss_notes: { 'Some Boss': 'Move out of the fire.' }, roles_auto: false, updatedAt: now };
+  const B = (label, who, data, expect, pre) => T('bot settings: ' + label, who, 'upsert', 'botconfig', 'chat', data, expect, pre);
+  B('every field', 'off1', full, A);
+  B('every field, over an existing document', 'off2', full, A, [['botconfig', 'chat', full]]);
+  B('only updatedAt (all defaults)', 'off1', { updatedAt: now }, A);
+  B('boss notes and roles_auto kept from a loaded document', 'off1', { boss_notes: full.boss_notes, roles_auto: true, history: 5, updatedAt: now }, A,
+    [['botconfig', 'chat', { boss_notes: full.boss_notes, roles_auto: true }]]);
+  for (const who of ['other', 'revoked', 'anon']) B('refused for ' + who, who, full, D);
+  B('unknown field', 'off1', { ...full, extra: 1 }, D);
+  B('no log channel (empty text)', 'off1', { log_channel_id: '' }, A);
+  B('log channel of 21 characters', 'off1', { log_channel_id: '1'.repeat(21) }, A);
+  for (const [n, v] of [['22 characters', '1'.repeat(22)], ['a number', 123456], ['null', null], ['a list', ['1']]])
+    B('log channel ' + n, 'off1', { log_channel_id: v }, D);
+  const names = k => Array.from({ length: k }, (_, i) => 'name ' + i);
+  for (const f of ['consumables', 'consumable_casts']) {
+    B(f + ' empty', 'off1', { [f]: [] }, A);
+    B(f + ' 80 names', 'off1', { [f]: names(80) }, A);
+    for (const [n, v] of [['81 names', names(81)], ['a string', 'flask of'], ['a map', { a: 'b' }], ['null', null]])
+      B(f + ' ' + n, 'off1', { [f]: v }, D);
+  }
+  for (const [n, v] of [['a string', 'yes'], ['null', null]]) B('roles_auto ' + n, 'off1', { roles_auto: v }, D);
+  const notes = k => Object.fromEntries(names(k).map(x => [x, 'note']));
+  B('boss notes 60 bosses', 'off1', { boss_notes: notes(60) }, A);
+  for (const [n, v] of [['61 bosses', notes(61)], ['a list', ['x']], ['a string', 'x']]) B('boss notes ' + n, 'off1', { boss_notes: v }, D);
+  T('bot settings: read by an officer', 'off1', 'get', 'botconfig', 'chat', null, A, [['botconfig', 'chat', full]]);
+  T('bot settings: read without a key', 'anon', 'get', 'botconfig', 'chat', null, D, [['botconfig', 'chat', full]]);
+  T('bot settings: the bot status is closed to officers\' writes', 'off1', 'upsert', 'botconfig', 'status', { seenAt: 1 }, D);
+}
 T('unknown collection is closed', 'off1', 'create', 'somethingelse', 'x', { a: 1 }, D);
 T('unknown collection read', 'anon', 'get', 'somethingelse', 'x', null, D);
 
@@ -714,6 +775,11 @@ async function act(c) {
     case 'createx': return call(c.who, 'PATCH', p + '?currentDocument.exists=false', body);
     case 'upsert': return call(c.who, 'PATCH', p, body);
     case 'update': return call(c.who, 'PATCH', p + '?currentDocument.exists=true', body);
+    // writes of a browser batch: c.data = [[collection, id, fields | null = delete], ...]; `at` is set to the server time
+    case 'batch': return call(c.who, 'POST', ':commit', { writes: c.data.map(([coll, id, d]) => {
+      const name = `projects/${PROJECT}/databases/(default)/documents/${coll}/${id}`;
+      return d ? { update: { name, fields: encFields(d) }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }] } : { delete: name };
+    }) });
     case 'get': return call(c.who, 'GET', p);
     case 'list': return call(c.who, 'GET', '/' + c.coll);
     case 'delete': return call(c.who, 'DELETE', p);

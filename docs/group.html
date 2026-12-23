@@ -82,6 +82,8 @@ main{max-width:1880px;margin:0 auto;padding:14px 16px}
 .ico{width:18px;height:18px;border-radius:3px;flex:none}
 .badge{font-size:10px;padding:0 5px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .badge.warn{color:var(--warn);border-color:#6b5230}
+.badge.repl{color:#ff8f8a;border-color:#7a2f2f;background:#2b1a1a}
+button.icon.on.replbtn{color:#ff8f8a;border-color:#7a2f2f}
 .lvl{font-size:10px;color:var(--warn)}
 .crown{color:var(--gold)}
 .cand{display:flex;align-items:center;gap:7px;padding:3px 14px;min-height:28px}
@@ -215,11 +217,12 @@ dialog::backdrop{background:#000a}
 //   Activity  the group's entries in the audit log (officers)
 // group.html?g=<group id>. Everyone can view; officers edit after unlocking (officer.js).
 // It writes exactly what the roster and schedule pages write (same roster transaction with backup and audit entry,
-// same bot requests), so it needs no rule changes. The roster, schedule and loot parts are copies of the code in
+// same bot requests, same "needs replacement" marks). The roster, schedule and loot parts are copies of the code in
 // index.html, schedule.html and loot.html (keep them in step); those pages only link here.
 import { firebaseConfig } from "./firebase-config.js";
 import { applyOp, describeOp, OpError, CLASSES, SCHEMA, slotName, isCurrentState, IMAGE_SLOTS, MAX_RAID_DAYS } from "./ops.js?v=3";
 import { auditEntry, auditRef } from "./audit.js";
+import { replaceMarks, markTip } from "./replace.js";
 import { officerAccess } from "./officer.js?v=2";
 import { openPlayerList, savePlayerList, fmtDay } from "./players.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -404,6 +407,17 @@ async function op(body) {
     return false;
   }
 }
+// "Needs replacement" marks: officers only, kept outside the public roster (replace.js)
+const marks = replaceMarks(() => { if (!S) return; if (!busyInput()) render(); else pending = true; });
+async function toggleReplace(g, x) {
+  const on = !marks.get(g.id, x.name);
+  try {
+    const text = await marks.set(db, access, {name: x.name, cls: x.cls, gid: g.id, group: g.name}, on);
+    if (!text) return;
+    if (localTest) { AUDIT.unshift({who: "Local test", area: "roster", text, gid: g.id, at: {toDate: () => new Date()}}); render(); }
+    toast(on ? `${x.name}: needs replacement` : `${x.name}: mark cleared`, true);
+  } catch (e) { toast("Could not save: " + (e.message || e)); }
+}
 // A request for the bot (requests/{id}), saved together with its audit entry. log = [area, summary].
 async function newRequest(fields, log) {
   if (LOCAL) throw new Error("local preview: nothing is sent to the bot");
@@ -523,6 +537,7 @@ function compCard(g) {
   const counts = {tank: 0, heal: 0, dps: 0, unknown: 0}, byCls = {};
   for (const x of active) { counts[roleOf(x.cls, x.s.spec)]++; byCls[x.cls] = (byCls[x.cls] || 0) + 1; }
   const leaderX = g.leader && all.find(x => x.name === g.leader);
+  const toReplace = marks.count(g.id, all.map(x => x.name));
   return el("section", {class: "card"},
     el("div", {class: "chead"}, el("span", {class: "ttl"}, "Raid"), el("span", {class: "spacer"}),
       el("a", {href: "#roster", class: "small", onclick: e => { e.preventDefault(); jump("roster"); }}, "Roster ↓")),
@@ -532,7 +547,9 @@ function compCard(g) {
         el("div", {}, el("span", {class: "big"}, String(bench)), el("span", {class: "small"}, "bench")),
         el("div", {}, el("span", {class: "big", style: "color:var(--tank)"}, String(counts.tank)), el("span", {class: "small"}, "tanks")),
         el("div", {}, el("span", {class: "big", style: "color:var(--heal)"}, String(counts.heal)), el("span", {class: "small"}, "healers")),
-        el("div", {}, el("span", {class: "big", style: "color:var(--dps)"}, String(counts.dps)), el("span", {class: "small"}, "DPS"))),
+        el("div", {}, el("span", {class: "big", style: "color:var(--dps)"}, String(counts.dps)), el("span", {class: "small"}, "DPS")),
+        toReplace ? el("div", {title: "Members marked as needs replacement, bench included (only officers see this)"},
+          el("span", {class: "big", style: "color:#ff8f8a"}, String(toReplace)), el("span", {class: "small"}, "to replace")) : null),
       el("div", {class: "bar"}, Object.keys(CLASSES).filter(c => byCls[c]).map(c =>
         el("div", {style: `background:var(--${c});width:${100 * byCls[c] / Math.max(g.size, 1)}%`, title: `${clsLabel(c)}: ${byCls[c]}`}))),
       el("div", {class: "clsgrid"}, Object.keys(CLASSES).filter(c => c !== "Unknown" || byCls[c]).map(c =>
@@ -581,7 +598,7 @@ function overview(g) {
 
 // ---------- roster ----------
 function memberRow(g, x, dup) {
-  const {s, gc} = x, cls = x.cls, isLeader = g.leader === x.name;
+  const {s, gc} = x, cls = x.cls, isLeader = g.leader === x.name, mark = marks.get(g.id, x.name);
   const flagged = !!s.old, gone = !!(s.char && G && G.chars.length && !gc);
   const classes = flagged ? Object.keys(CLASSES) : [cls];
   const spec = officer ? el("select", {title: flagged ? "Change class / spec" : "Spec in this raid", onchange: e => {
@@ -596,11 +613,12 @@ function memberRow(g, x, dup) {
     el("option", {value: ""}, "Move to…"), others.map(o => el("option", {value: o.id}, o.name))) : null;
   const tip = [x.name, gc && gc.rank && "Rank: " + gc.rank, gc && gc.mainChar && "Alt of " + gc.mainChar.name, x.person && "Discord: " + x.person,
     flagged && "From the old player list — link it on the roster page", gone && "Not in the latest guild export",
-    dup && "Same Discord member as " + dup.join(", ")].filter(Boolean).join("\n");
+    dup && "Same Discord member as " + dup.join(", "), mark && markTip(mark)].filter(Boolean).join("\n");
   return el("div", {class: "m", title: tip},
     el("span", {class: "role " + roleOf(cls, s.spec)}), classIcon(cls), specIcon(cls, s.spec),
     isLeader ? el("span", {class: "crown", title: "Raid leader"}, "♛") : null,
     el("span", {class: "name", style: `color:var(--${cls})`}, x.name),
+    mark ? el("span", {class: "badge repl", title: markTip(mark)}, "replace") : null,
     gc && gc.level && gc.level < 60 ? el("span", {class: "lvl"}, String(gc.level)) : null,
     flagged ? el("span", {class: "badge warn"}, "old name") : gone ? el("span", {class: "badge warn"}, "not in guild") : null,
     dup ? el("span", {class: "badge warn"}, "2×") : null,
@@ -611,6 +629,9 @@ function memberRow(g, x, dup) {
         el("button", {class: "icon", title: s.bench ? "Move into the raid" : "Move to bench / rotation",
           onclick: () => op({op: "move", sid: s.id, gid: g.id, bench: !s.bench})}, s.bench ? "⇡" : "⇣"),
         move,
+        marks.ready() ? el("button", {class: "icon replbtn" + (mark ? " on" : ""), "aria-pressed": mark ? "true" : "false",
+          title: mark ? "Clear \"needs replacement\"" : "Mark as needs replacement (only officers see this)",
+          onclick: () => toggleReplace(g, x)}, "⚑") : null,
         el("button", {class: "icon", title: "Remove from the group", onclick: () => op({op: "unassign", sid: s.id})}, "✕")] : null));
 }
 function membersCard(g) {
@@ -629,7 +650,8 @@ function membersCard(g) {
     bench.length ? bench.sort(byClsName).map(x => memberRow(g, x, dupOf(x))) : el("div", {class: "empty", style: "padding:6px 14px;text-align:left"}, "Nobody on the bench"));
   return el("section", {class: "card"},
     el("div", {class: "chead"}, el("span", {class: "ttl"}, "Members"),
-      el("span", {class: "small"}, `${active.length}/${g.size} in the raid` + (bench.length ? ` · ${bench.length} bench` : "")),
+      el("span", {class: "small"}, `${active.length}/${g.size} in the raid` + (bench.length ? ` · ${bench.length} bench` : "")
+        + (marks.count(g.id, all.map(x => x.name)) ? ` · ${marks.count(g.id, all.map(x => x.name))} to replace` : "")),
       el("span", {class: "spacer"}),
       el("button", {class: "mini", title: "Copy the roster as text (for Discord)", onclick: () => copyGroup(g)}, "⧉ Copy")),
     el("div", {style: "padding-bottom:8px"}, body));
@@ -1186,6 +1208,7 @@ wireUnlock();
 access.watch(ok => {
   if (LOCAL) return;
   officer = ok; AUDIT = null; scheduleCard = null; draft = null;
+  if (ok) marks.open(db); else marks.close();
   if (stopBot) { stopBot(); stopBot = null; }
   botSeen = undefined;
   if (ok) stopBot = onSnapshot(doc(db, "botconfig", "status"), snap => { botSeen = snap.data()?.seenAt ?? null; refreshLive(); }, () => {});
@@ -1200,6 +1223,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--hdr", $("
 window.groupPreview = ({roster, guild = {chars: []}, events = {}, loot = [], audit = [], officer: asOfficer = true, gid, fakeBot} = {}) => {
   LOCAL = true; stops.forEach(f => f()); if (stopBot) stopBot();
   S = roster; VERSION = 1; GRAW = guild; G = indexGuild(guild); officer = asOfficer; botSeen = Date.now();
+  if (officer) marks.openLocal(); else marks.close();
   EVENTS.clear(); for (const [k, v] of Object.entries(events)) EVENTS.set(k, v);
   LOOT.clear();
   const all = loot.map((d, i) => cleanAward(d.id || "p" + i, d)).filter(Boolean).sort((x, y) => y.t - x.t);
@@ -1214,7 +1238,7 @@ window.groupPreview = ({roster, guild = {chars: []}, events = {}, loot = [], aud
 function startLocalTest() {
   if (!S) { toast("Wait for the roster to load first"); return; }
   LOCAL = true; localTest = true; stops.forEach(f => f()); if (stopBot) { stopBot(); stopBot = null; }
-  S = structuredClone(S); officer = true; botSeen = undefined;
+  S = structuredClone(S); officer = true; botSeen = undefined; marks.openLocal();
   AUDIT = []; auditFull = true; auditErr = ""; draft = null; scheduleCard = null;
   window.groupPreview.fakeBot = null;
   render();

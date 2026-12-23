@@ -82,7 +82,8 @@ service cloud.firestore {
       allow create, update: if isOfficer()
         && request.resource.data.keys().hasOnly(['enabled', 'model', 'reasoning_effort', 'temperature',
              'history', 'recent_replies', 'flopped_replies', 'cooldown_seconds', 'max_per_10min',
-             'channel_ids', 'updatedAt'])
+             'channel_ids', 'log_channel_id', 'consumables', 'consumable_casts', 'boss_notes', 'roles_auto',
+             'updatedAt'])
         && (!('enabled' in request.resource.data) || request.resource.data.enabled is bool)
         && (!('model' in request.resource.data)
             || (request.resource.data.model is string && request.resource.data.model.size() <= 64))
@@ -97,7 +98,18 @@ service cloud.firestore {
         && botInt(request.resource.data, 'cooldown_seconds', 0, 3600)
         && botInt(request.resource.data, 'max_per_10min', 1, 1000)
         && (!('channel_ids' in request.resource.data)
-            || (request.resource.data.channel_ids is list && request.resource.data.channel_ids.size() <= 50));
+            || (request.resource.data.channel_ids is list && request.resource.data.channel_ids.size() <= 50))
+        // raid logs: the Warcraft Logs webhook's channel and the names that count as consumables. The page has no field
+        // for boss_notes and roles_auto, but it writes the whole document, so they must be allowed or every save fails
+        && (!('log_channel_id' in request.resource.data)
+            || (request.resource.data.log_channel_id is string && request.resource.data.log_channel_id.size() <= 21))
+        && (!('consumables' in request.resource.data)
+            || (request.resource.data.consumables is list && request.resource.data.consumables.size() <= 80))
+        && (!('consumable_casts' in request.resource.data)
+            || (request.resource.data.consumable_casts is list && request.resource.data.consumable_casts.size() <= 80))
+        && (!('roles_auto' in request.resource.data) || request.resource.data.roles_auto is bool)
+        && (!('boss_notes' in request.resource.data)
+            || (request.resource.data.boss_notes is map && request.resource.data.boss_notes.size() <= 60));
     }
     match /botconfig/status {
       allow read: if isOfficer();
@@ -313,6 +325,19 @@ service cloud.firestore {
                 && request.resource.data.discordName.size() <= 100))
         && (!('joined' in request.resource.data)
             || (request.resource.data.joined is string && request.resource.data.joined.size() <= 10))
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.at == request.time;
+    }
+    // "Needs replacement" marks on raid group members (docs/replace.js): one document per marked character, deleted when
+    // the mark is cleared. Officers only, reading too: the roster is public and must not show who is to be replaced.
+    match /replaceMarks/{key} {
+      allow read, delete: if isOfficer();
+      allow create, update: if isOfficer() && key.size() <= 400
+        && request.resource.data.keys().hasOnly(['char', 'gid', 'by', 'at'])
+        && request.resource.data.char is string && request.resource.data.char.size() > 0
+        && request.resource.data.char.size() <= 48
+        && request.resource.data.gid is string && request.resource.data.gid.size() > 0
+        && request.resource.data.gid.size() <= 20
         && request.resource.data.by == request.auth.uid
         && request.resource.data.at == request.time;
     }

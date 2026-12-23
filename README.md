@@ -21,6 +21,16 @@ python tools/officer_keys.py --sa <service-account.json> revoke "Name"
 New keys are appended to `officer-keys.txt` (git-ignored) for handing out.
 Needs Firebase Authentication with the **Anonymous** sign-in provider enabled.
 
+## Needs replacement
+Officers can mark a group member as "needs replacement" (⚑ on the member, on the roster page and the group dashboard). Only
+unlocked officers see the marks. The roster document and its backups are public, so a mark is **not** stored there: each one is its
+own document, `replaceMarks/{character, lower case, encoded}` = `{char, gid, by, at}`, which the rules open to officers only
+(`docs/replace.js`). Clearing deletes the document. Both are saved in one batch with an audit entry.
+- A mark counts only in the group it was set in. If the member moves or leaves it's ignored, and shows again if they come back
+  to that group (the hover text has its date).
+- "Copy as text" never includes marks.
+- Needs the `replaceMarks` rule in `firestore.rules`. Until it's published the button stays hidden and the pages work as before.
+
 ## Players: guild characters
 The Players list is the guild's in-game characters from the latest guild sync, not a hand-kept list. Two views:
 - **Guild characters** – every character by class, with its guild rank, and its level if it isn't 60.
@@ -137,7 +147,7 @@ and schedule (and activity) on the right, so a short section leaves no gap:
 - **Activity** (officers): the group's entries in the audit log.
 
 Officers unlock on the page itself. It saves exactly what the roster and schedule pages save (same roster
-transaction, backup and audit entry; same bot requests), so it needs no new Firestore rules. Its roster, schedule
+transaction, backup and audit entry; same bot requests; same "needs replacement" marks). Its roster, schedule
 and loot code are copies of the code in `index.html`, `schedule.html` and `loot.html` (those pages link to it from
 their header, "Group dashboard"); a later step can move the shared parts into one module. Local test without Firestore:
 `groupPreview({roster, guild, events, loot, audit, officer: true, gid})` in the browser console (edits stay
