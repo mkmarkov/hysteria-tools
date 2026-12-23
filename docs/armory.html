@@ -144,7 +144,7 @@ const CLASSES = new Set(["WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHA
 
 let db = null, CHARS = [], FAMILY = Object.create(null), fromList = false, err = "", loaded = false, q = "", preview = false;
 let NIGHTS = Object.create(null), SHOWN = Object.create(null), RECENT = Object.create(null); // consumables: charKey -> nights (newest first, null = failed); nights shown; charKey -> latest night
-let CLASSOF = Object.create(null), GROUPS = [], fMiss = "any", fGroup = ""; // raid groups [{id, name, names:Set}], list filters
+let CLASSOF = Object.create(null), GROUPS = [], fMiss = "any", fGroup = "", lostGroup = false; // raid groups [{id, name, names:Set}], list filters (kept in the link), the link's group is gone
 
 const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const clsName = c => CLASSES.has(c) ? c[0] + c.slice(1).toLowerCase() : "Unknown";
@@ -311,6 +311,26 @@ function enchStatus(slot, canEnchant, it, level) {
 
 const selected = () => { const m = /^#c=(.+)$/.exec(location.hash); try { return m ? decodeURIComponent(m[1]) : ""; } catch (e) { return ""; } };
 const open = id => { fromList = true; location.hash = "c=" + encodeURIComponent(id); scrollTo(0, 0); };
+// The list's filters live in the link, so a filtered list can be shared: #g=<raid group id>&e=<missing enchants>&q=<search>,
+// all optional (g as on loot.html). #c=<character> is the detail page; going back from it restores the list's link.
+const MISS = [["any", "Missing enchants: any"], ["1", "1+ missing"], ["3", "3+ missing"], ["0", "None missing"]];
+function applyHash() {
+  if (selected()) return;
+  const h = new URLSearchParams(location.hash.slice(1)), e = h.get("e");
+  fGroup = (h.get("g") || "").trim().slice(0, 40);
+  fMiss = MISS.some(([v]) => v === e) ? e : "any";
+  q = (h.get("q") || "").slice(0, 60);
+  lostGroup = false;
+}
+function syncHash() {
+  const h = new URLSearchParams();
+  if (fGroup) h.set("g", fGroup);
+  if (fMiss !== "any") h.set("e", fMiss);
+  if (q.trim()) h.set("q", q.trim());
+  try { history.replaceState(null, "", location.pathname + location.search + (String(h) ? "#" + h : "")); }
+  catch (e) { /* browsers limit how often this may run; the next change catches up */ }
+}
+const filtered = () => { lostGroup = false; syncHash(); render(); };
 const nameStyle = c => `color:var(--${c.cls})`;
 
 function cellCons(c) {
@@ -322,20 +342,20 @@ function cellCons(c) {
 
 function renderList() {
   const text = fold(q.trim());
-  if (fGroup && !GROUPS.some(g => g.id === fGroup)) fGroup = "";
+  if (loaded && fGroup && !GROUPS.some(g => g.id === fGroup)) { fGroup = ""; lostGroup = true; }
   const rows = CHARS.filter(c => matches(c, text)
     && (fMiss === "any" || (!c.noGear && (fMiss === "0" ? c.missing === 0 : c.missing >= Number(fMiss))))
     && (!fGroup || c.groups.some(g => g.id === fGroup)));
   $("#count").textContent = CHARS.length ? `${rows.length} of ${CHARS.length} characters` : "";
-  const missSel = el("select", {title: "Missing enchants", onchange: e => { fMiss = e.target.value; render(); }},
-    [["any", "Missing enchants: any"], ["1", "1+ missing"], ["3", "3+ missing"], ["0", "None missing"]]
-      .map(([v, t]) => el("option", {value: v, selected: v === fMiss}, t)));
-  const groupSel = GROUPS.length ? el("select", {title: "Raid group", onchange: e => { fGroup = e.target.value; render(); }},
+  const missSel = el("select", {title: "Missing enchants", onchange: e => { fMiss = e.target.value; filtered(); }},
+    MISS.map(([v, t]) => el("option", {value: v, selected: v === fMiss}, t)));
+  const groupSel = GROUPS.length ? el("select", {title: "Raid group", onchange: e => { fGroup = e.target.value; filtered(); }},
     [el("option", {value: ""}, "All raid groups"), ...GROUPS.map(g => el("option", {value: g.id, selected: g.id === fGroup}, g.name))]) : null;
   const search = el("input", {type: "search", id: "q", placeholder: "Search characters (also finds mains and alts)…", value: q,
-    oninput: e => { q = e.target.value; const p = e.target.selectionStart; render(); const s = $("#q"); s.focus(); s.setSelectionRange(p, p); }});
+    oninput: e => { q = e.target.value; const p = e.target.selectionStart; filtered(); const s = $("#q"); s.focus(); s.setSelectionRange(p, p); }});
   const parts = [];
   if (err) parts.push(el("div", {class: "banner"}, err));
+  if (lostGroup && CHARS.length) parts.push(el("div", {class: "banner"}, "The raid group in this link was not found, so all characters are shown."));
   if (!CHARS.length) {
     parts.push(el("div", {class: "msg"}, loaded && !err ? "No gear reported yet. Characters appear here after they log in with the Hysteria addon." : err ? "" : "Loading…"));
   } else {
@@ -473,7 +493,8 @@ async function load() {
   loadRecent().then(() => { addGhosts(); indexChars(); if (!selected()) render(); });
 }
 
-addEventListener("hashchange", render);
+applyHash();
+addEventListener("hashchange", () => { applyHash(); render(); });
 db = getFirestore(initializeApp(firebaseConfig));
 load();
 
