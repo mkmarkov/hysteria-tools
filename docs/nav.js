@@ -74,4 +74,6 @@
     setOff(here === "bot" || here === "audit" || here === "lootlog" || read("hyOfficer") === "1");
   }
   nav.toggleAttribute("data-key", here === "matching" || !!read("matchingKey"));
+  // Winter Veil (16 Dec to 6 Jan, or ?festive=1): remove this line to drop the decorations
+  { const d = new Date(), md = (d.getMonth() + 1) * 100 + d.getDate(); if (md >= 1216 || md <= 106 || /[?&]festive=1(&|$)/.test(location.search)) document.head.append(Object.assign(document.createElement("script"), {src: "holiday.js?v=1"})); }
 })();

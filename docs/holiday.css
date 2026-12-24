@@ -1,0 +1,40 @@
+.hy-deco{position:absolute;pointer-events:none}
+html[data-festive-off] .hy-deco{display:none}
+.hy-hat{z-index:1;overflow:visible}
+.hy-snow{inset:0;overflow:hidden;z-index:-1}
+.hy-snow i{position:absolute;top:0;width:var(--s);height:100%;opacity:var(--o);animation:hy-fall var(--t) linear var(--d) infinite}
+.hy-snow i::before{content:"";display:block;width:var(--s);height:var(--s);margin-top:calc(var(--s) * -1);border-radius:50%;background:#e8f0ff;box-shadow:0 0 2px #e8f0ff}
+.hy-snow i:nth-child(1){left:4%;--s:3px;--t:13s;--d:-0s;--o:0.34}
+.hy-snow i:nth-child(2){left:21%;--s:2px;--t:17s;--d:-7s;--o:0.26}
+.hy-snow i:nth-child(3){left:39%;--s:4px;--t:15s;--d:-3s;--o:0.22}
+.hy-snow i:nth-child(4){left:56%;--s:2px;--t:12s;--d:-9s;--o:0.34}
+.hy-snow i:nth-child(5){left:73%;--s:3px;--t:18s;--d:-12s;--o:0.28}
+.hy-snow i:nth-child(6){left:91%;--s:2px;--t:14s;--d:-5s;--o:0.34}
+.hy-snow i:nth-child(7){left:12%;--s:2px;--t:16s;--d:-11s;--o:0.24}
+.hy-snow i:nth-child(8){left:30%;--s:3px;--t:19s;--d:-2s;--o:0.3}
+.hy-snow i:nth-child(9){left:48%;--s:2px;--t:14s;--d:-13s;--o:0.28}
+.hy-snow i:nth-child(10){left:64%;--s:3px;--t:16s;--d:-6s;--o:0.24}
+.hy-snow i:nth-child(11){left:82%;--s:2px;--t:13s;--d:-1s;--o:0.3}
+.hy-snow i:nth-child(12){left:96%;--s:3px;--t:17s;--d:-15s;--o:0.22}
+@keyframes hy-fall{0%{transform:translate(0,0)}50%{transform:translate(9px,54%)}100%{transform:translate(-2px,108%)}}
+.hy-lights{left:0;right:0;bottom:0;height:10px;overflow:hidden;z-index:-1;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='10'%3E%3Cpath d='M0 .8Q18 3.4 36 .8' fill='none' stroke='%234a5262' stroke-width='.8'/%3E%3C/svg%3E") repeat-x}
+.hy-lights i{position:absolute;top:0;left:0;width:100%;width:round(down,100%,36px);height:10px;background-repeat:repeat-x;animation:hy-twinkle 3.6s ease-in-out infinite}
+.hy-lights i:nth-child(1){background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='10'%3E%3Ccircle cx='18' cy='5.8' r='4.2' fill='%23e8c46a' opacity='.2'/%3E%3Cellipse cx='18' cy='5.8' rx='2.5' ry='2.9' fill='%23e8c46a'/%3E%3Ccircle cx='17.2' cy='4.9' r='.8' fill='%23fff0c4'/%3E%3Crect x='16.8' y='1.8' width='2.4' height='1.6' rx='.4' fill='%2359606e'/%3E%3C/svg%3E");animation-delay:-0s}
+.hy-lights i:nth-child(2){background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='10'%3E%3Ccircle cx='54' cy='5.8' r='4.2' fill='%23b93a3c' opacity='.2'/%3E%3Cellipse cx='54' cy='5.8' rx='2.5' ry='2.9' fill='%23b93a3c'/%3E%3Ccircle cx='53.2' cy='4.9' r='.8' fill='%23f08a82'/%3E%3Crect x='52.8' y='1.8' width='2.4' height='1.6' rx='.4' fill='%2359606e'/%3E%3C/svg%3E");animation-delay:-1.8s}
+.hy-lights i:nth-child(3){background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='10'%3E%3Ccircle cx='90' cy='5.8' r='4.2' fill='%234f9e68' opacity='.2'/%3E%3Cellipse cx='90' cy='5.8' rx='2.5' ry='2.9' fill='%234f9e68'/%3E%3Ccircle cx='89.2' cy='4.9' r='.8' fill='%23a5e0b5'/%3E%3Crect x='88.8' y='1.8' width='2.4' height='1.6' rx='.4' fill='%2359606e'/%3E%3C/svg%3E");animation-delay:-0.9s}
+.hy-lights i:nth-child(4){background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='10'%3E%3Ccircle cx='126' cy='5.8' r='4.2' fill='%236e9fe6' opacity='.2'/%3E%3Cellipse cx='126' cy='5.8' rx='2.5' ry='2.9' fill='%236e9fe6'/%3E%3Ccircle cx='125.2' cy='4.9' r='.8' fill='%23c2dbff'/%3E%3Crect x='124.8' y='1.8' width='2.4' height='1.6' rx='.4' fill='%2359606e'/%3E%3C/svg%3E");animation-delay:-2.7s}
+@keyframes hy-twinkle{0%,100%{opacity:1}50%{opacity:.58}}
+@media (max-width:600px){
+.hy-snow i:nth-child(n+7){display:none}
+.hy-snow i:nth-child(2){left:22%}
+.hy-snow i:nth-child(3){left:40%}
+.hy-snow i:nth-child(4){left:58%}
+.hy-snow i:nth-child(5){left:75%}
+}
+.pgmenu .hy-fest{display:block;width:100%;margin-top:4px;padding:8px 12px 7px;text-align:left;white-space:nowrap;font-size:12px;color:var(--muted,#8b93a3);background:none;border:0;border-top:1px solid var(--line,#2b303b);border-radius:0}
+.pgmenu .hy-fest:hover,.pgmenu .hy-fest:focus-visible{color:var(--text,#e6e6e6);background:var(--panel2,#1e222b);outline:none}
+.pgnav.inpanel .pgmenu .hy-fest{width:auto;margin:0;padding:6px 12px;font-size:13px;border:1px solid var(--line,#2b303b);border-radius:999px}
+@media (prefers-reduced-motion:reduce){
+.hy-snow{display:none}
+.hy-lights i{animation:none}
+}
