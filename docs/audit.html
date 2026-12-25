@@ -75,6 +75,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getFirestore, collection, query, orderBy, limit, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { officerAccess } from "./officer.js?v=2";
 import { AREAS } from "./audit.js";
+import { fmtDay, fmtTime, fmtDayTime } from "./dates.js?v=1";
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -100,8 +101,8 @@ let db = null, stop = null, shown = PAGE, ENTRIES = [], AUDIT = [], LOOT = [], f
 const F = {area: "", who: "", q: ""};
 
 const toDate = e => e.at && e.at.toDate ? e.at.toDate() : null; // null for a moment while the server time is pending
-const dayKey = d => d ? d.toLocaleDateString(undefined, {weekday: "long", year: "numeric", month: "long", day: "numeric"}) : "Just now";
-const hhmm = d => d ? d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"}) : "…";
+const dayKey = d => d ? fmtDay(d) : "Just now";
+const hhmm = d => d ? fmtTime(d) : "…";
 const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 // Loot log entries ({t, sid, k, by, to?, i?, item?, a?, b?, n?, group?, via?}) as one plain sentence each. Every value is
@@ -236,7 +237,7 @@ function render() {
   for (const e of rows) {
     const d = toDate(e), k = dayKey(d);
     if (k !== day) { day = k; list.append(el("div", {class: "day"}, k)); }
-    list.append(el("div", {class: "e", title: d ? d.toLocaleString() : ""},
+    list.append(el("div", {class: "e", title: d ? fmtDayTime(d) : ""},
       el("span", {class: "t"}, hhmm(d)),
       el("span", {class: "who", title: e.who}, e.who),
       el("span", {class: "area a-" + e.area}, AREA_LABEL[e.area] || e.area),

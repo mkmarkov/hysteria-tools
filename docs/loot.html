@@ -112,7 +112,8 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
 // changes; a taken-back award is a revision with void: true and isn't shown). Votes and notes are never uploaded. Newest first, grouped by raid night (the loot session `sid`).
 // Filters work on the loaded awards; "Load older" fetches the next page.
 import { firebaseConfig } from "./firebase-config.js";
-import { itemAnchor, enableTooltips } from "./items.js?v=4";
+import { itemAnchor, enableTooltips } from "./items.js?v=5";
+import { fmtDay, fmtTime, fmtDayTime } from "./dates.js?v=1";
 enableTooltips();
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, query, orderBy, limit, startAfter, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -136,11 +137,9 @@ const PAGE = 400;
 // Award reasons for items nobody wears (the winner is the disenchanter or the bank character): hidden unless asked for.
 const OTHER_REASONS = new Set(["disenchant", "bank"]);
 // `response` is the text of the button the winner picked (each session has its own buttons; rcode is only its position,
-// 1 = the first button). Where an item id links to. An award may carry the item's `name` and quality `q` (added
+// 1 = the first button). An award may carry the item's `name` and quality `q` (added
 // later, so older awards lack them): then the link shows the name in its quality colour, otherwise the item id.
-const ITEM_URL = id => `https://www.wowhead.com/classic/item=${id}`;
 const ITEM_NAMES = Object.create(null); // itemID -> {n, q}, learned from the loaded awards (also names a replaced item seen elsewhere)
-const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
 
 let namesDone = false, db = null, AWARDS = [], lastDoc = null, full = false, err = "", loading = false;
 let GROUPS = Object.create(null), GLIST = [], MEMBERG = Object.create(null); // gid -> name, groups in roster order {id, name, slots}, folded name -> gid (rosters/main)
@@ -153,19 +152,16 @@ const normCls = c => { const u = String(c || "").toUpperCase(); return CLASSES.h
 
 const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const toDate = t => new Date(t * 1000);
-const dayText = d => d.toLocaleDateString(undefined, {weekday: "short", year: "numeric", month: "short", day: "numeric"});
-const hhmm = d => d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"});
+const hhmm = d => fmtTime(d);
 const itemId = a => a.itemID || Number((/^item:(\d+)/.exec(a.item || "") || [])[1]) || 0;
 const itemName = id => (ITEM_NAMES[id] && ITEM_NAMES[id].n) || (id ? `Item ${id}` : "Unknown item");
-const itemLink = (id, icon = true) => icon ? itemAnchor(id, ITEM_NAMES[id]) : el("a", {href: ITEM_URL(id), target: "_blank", rel: "noopener",
-  style: ITEM_NAMES[id] && QUALITY[ITEM_NAMES[id].q] ? `color:${QUALITY[ITEM_NAMES[id].q]}` : null}, itemName(id));
+const itemLink = (id, icon = true) => itemAnchor(id, ITEM_NAMES[id], !icon);
 const groupName = a => (a.gid && GROUPS[a.gid]) || a.group || (a.gid ? "Former group" : "");
 const isOther = a => OTHER_REASONS.has(fold(a.reason));
 const clsOf = name => CLASS[fold(name)] || "Unknown";
 const famKey = n => FAMILY[fold(n)] || fold(n);
 // the winner's raid group: wgid when the award has one, else gid (older awards)
 const gidOf = a => a.wgid || a.gid || (a.group ? "group:" + a.group : "nogroup");
-const shortDay = d => d.toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"});
 
 // One award as the page uses it, or null when the document isn't usable.
 function clean(id, d) {
@@ -348,7 +344,7 @@ function membersPanel(rows, awards) {
   if (!namesDone || (loading && !AWARDS.length)) return el("section", {class: "panel"}, el("div", {class: "msg", style: "margin:24px auto"}, "Loading…"));
   const shown = shownMembers(rows);
   const ros = shown.filter(r => r.roster), out = shown.filter(r => !r.roster);
-  const vis = AWARDS.filter(a => !a.void), oldest = vis.length ? shortDay(toDate(Math.min(...vis.map(a => a.t)))) : "";
+  const vis = AWARDS.filter(a => !a.void), oldest = vis.length ? fmtDay(toDate(Math.min(...vis.map(a => a.t)))) : "";
   const panel = el("section", {class: "panel"}, el("div", {class: "note"},
     full ? `Based on all ${vis.length} awards recorded (back to ${oldest}).`
       : `Based on the ${vis.length} most recent awards loaded (back to ${oldest}). Older awards aren't loaded, so counts can be too low and "no loot yet" can be wrong: use "Load ${PAGE} older" below.`,
@@ -373,14 +369,14 @@ function membersPanel(rows, awards) {
         alts.length ? el("span", {class: "tag", style: "color:var(--muted)", title: "Alts: " + alts.map(c => c.name).join(", ")}, `+${alts.length} alt${alts.length === 1 ? "" : "s"}`) : null,
         now ? el("span", {class: "tag", style: "color:var(--muted)"}, "now in " + GROUPS[now]) : null),
       el("span", {class: "num"}, r.items.length ? String(r.items.length) : "0"),
-      el("span", {class: "ls"}, r.items.length ? shortDay(toDate(r.last)) : "no loot yet"))];
+      el("span", {class: "ls"}, r.items.length ? fmtDay(toDate(r.last)) : "no loot yet"))];
     if (open) {
       const det = el("div", {class: "mdet"});
       if (alts.length) det.append(el("div", {class: "note"}, "Includes alts: " + alts.map(c => c.name).join(", ")));
       for (const a of r.items) {
         const d = toDate(a.t), id = itemId(a), rep = a.winner !== r.name && alts.length ? a.winner : "";
-        det.append(el("div", {class: "e me" + (isOther(a) ? " other" : ""), title: d.toLocaleString()},
-          el("span", {class: "t"}, d.toLocaleDateString(undefined, {month: "short", day: "numeric"})),
+        det.append(el("div", {class: "e me" + (isOther(a) ? " other" : ""), title: fmtDayTime(d)},
+          el("span", {class: "t"}, fmtDay(d)),
           el("span", {class: "item"}, id ? itemLink(id) : itemName(0), rep ? el("span", {class: "rep"}, "on " + rep) : null),
           el("span", {class: "ans"}, answerTag(a)),
           el("span", {class: "boss"}, a.boss || a.instance || "", a.boss && a.instance ? el("span", {class: "rep"}, a.instance) : null)));
@@ -459,14 +455,14 @@ function render() {
       let n = 0; for (let j = i; j < rows.length && nightKey(rows[j]) === k; j++) n++;
       const where = [...new Set(rows.slice(i, i + n).map(x => x.instance).filter(Boolean))].join(", ");
       list.append(box = el("div", {class: "nightbox"}));
-      box.append(el("div", {class: "night"}, el("b", {}, dayText(d)),
+      box.append(el("div", {class: "night"}, el("b", {}, fmtDay(d)),
         groupName(a) ? el("span", {}, groupName(a)) : null,
         where ? el("span", {class: "small"}, where) : null,
         el("span", {class: "small"}, `${n} item${n === 1 ? "" : "s"}`)));
     }
     const id = itemId(a);
     const rep = a.replaced.map(s => itemId({item: s})).filter(Boolean);
-    box.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: d.toLocaleString()},
+    box.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: fmtDayTime(d)},
       el("span", {class: "t"}, hhmm(d)),
       el("span", {class: "item"},
         id ? itemLink(id) : itemName(0),

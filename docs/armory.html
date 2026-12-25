@@ -100,6 +100,7 @@ main{max-width:1040px;margin:0 auto;padding:16px}
   <h1>Hysteria · Armory</h1>
   <span class="small" id="count"></span>
   <span class="spacer"></span>
+  <span class="small" id="fresh"></span>
 </header>
 <main id="app"><div class="msg">Loading…</div></main>
 
@@ -111,7 +112,8 @@ main{max-width:1040px;margin:0 auto;padding:16px}
 // Raid groups come from rosters/main (state.groups[].slots[].char, benched included).
 import { firebaseConfig } from "./firebase-config.js";
 import { BETTER, WEAKER } from "./armory-data.js?v=3";
-import { enableTooltips, itemInfo, peekItem, itemUrl as ITEM_URL, iconUrl as ICON_URL, QUALITY, getTip, once, cacheGet, cacheSet } from "./items.js?v=4";
+import { enableTooltips, itemInfo, peekItem, itemUrl as ITEM_URL, iconUrl as ICON_URL, QUALITY, getTip, once, cacheGet, cacheSet } from "./items.js?v=5";
+import { fmtDay, fmtDayStr } from "./dates.js?v=1";
 enableTooltips();
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, getDocs, doc, getDoc, query, where, documentId } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -144,11 +146,13 @@ const CLASSES = new Set(["WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHA
 
 let db = null, CHARS = [], FAMILY = Object.create(null), fromList = false, err = "", loaded = false, q = "", preview = false;
 let NIGHTS = Object.create(null), SHOWN = Object.create(null), RECENT = Object.create(null); // consumables: charKey -> nights (newest first, null = failed); nights shown; charKey -> latest night
+let listAt = 0, recentAt = 0, fromCache = false, freshTimer = 0, loadSeq = 0; // when the list / badge data was read; the list came from the browser cache
+const TRIED = new Set(); // characters asked for by direct link that weren't in the list
 let CLASSOF = Object.create(null), GROUPS = [], fMiss = "any", fGroup = "", lostGroup = false; // raid groups [{id, name, names:Set}], list filters (kept in the link), the link's group is gone
 
 const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const clsName = c => CLASSES.has(c) ? c[0] + c.slice(1).toLowerCase() : "Unknown";
-const dateText = t => t ? new Date(t * 1000).toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"}) : "never";
+const dateText = t => t ? fmtDay(t * 1000) : "never";
 const num = v => Number.isInteger(v) ? v : 0;
 
 function clean(id, d) {
@@ -175,11 +179,6 @@ function cleanNight(id, d) {
   return {key: m[1], name: typeof d.name === "string" && d.name ? d.name.slice(0, 48) : m[1], date: d.date, zone: typeof d.zone === "string" ? d.zone.slice(0, 40) : "", pulls: n(d.pulls),
     buffs: map(d.buffs), weapon: map(d.weapon), used: map(d.used)};
 }
-
-const nightDate = s => {
-  const [y, mo, d] = s.split("-").map(Number), t = new Date(y, mo - 1, d);
-  return isNaN(t) ? s : t.toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"});
-};
 
 // "buffs 3/5 · weapon 5/5": best label of each group against the night's pulls, empty groups left out
 const coverage = n => ["buffs", "weapon"].filter(g => n[g].length && n.pulls)
@@ -336,7 +335,7 @@ const nameStyle = c => `color:var(--${c.cls})`;
 function cellCons(c) {
   const n = RECENT[c.id];
   if (!n) return el("span", {class: "cn"});
-  const t = [nightDate(n.date), coverage(n)].filter(Boolean).join(" · ");
+  const t = [fmtDayStr(n.date), coverage(n)].filter(Boolean).join(" · ");
   return el("span", {class: "cn", title: t}, t);
 }
 
@@ -386,7 +385,7 @@ function nightEl(n) {
   const used = n.used.length ? n.used.map(([l, x]) => chip(l, `×${x}`, "", WEAKER[l])) : [el("span", {class: "small"}, "none")];
   const grp = (t, kids) => el("div", {class: "ng"}, el("span", {class: "gl"}, t), el("span", {class: "chips"}, kids));
   return el("div", {class: "night"},
-    el("div", {class: "nh"}, el("b", {}, nightDate(n.date)), n.zone ? el("span", {class: "small"}, n.zone) : null,
+    el("div", {class: "nh"}, el("b", {}, fmtDayStr(n.date)), n.zone ? el("span", {class: "small"}, n.zone) : null,
       el("span", {class: "small"}, `${n.pulls} pulls`)),
     grp("Buffs", cover(n.buffs)), grp("Weapon", cover(n.weapon)), grp("Used", used));
 }
@@ -417,13 +416,38 @@ async function loadCons(c) {
   } catch (e) { NIGHTS[c.id] = null; }
 }
 
-// one query for the list badge: every night of the last 3 weeks, latest per character; failure just means no badge
-async function loadRecent() {
-  const t = new Date(Date.now() - 21 * 864e5), p = v => String(v).padStart(2, "0");
+// browser cache of the two big reads: the character list and the latest raid night per character
+const LIST_KEY = "hysteriaArmoryList.v1", LIST_TTL = 10 * 60e3, RECENT_KEY = "hysteriaArmoryRecent.v1", RECENT_TTL = 36e5, CACHE_MAX = 1.5e6;
+function readCache(key, ttl) {
+  try {
+    const c = JSON.parse(localStorage.getItem(key)), age = c && Date.now() - c.at;
+    return c && Array.isArray(c.v) && age >= 0 && age < ttl ? c : null;
+  } catch (e) { return null; }
+}
+function writeCache(key, v) {
+  try {
+    const s = JSON.stringify({at: Date.now(), v});
+    if (s.length <= CACHE_MAX) localStorage.setItem(key, s); else localStorage.removeItem(key);
+  } catch (e) { /* storage full or blocked */ }
+}
+const packChar = c => [c.id, {name: c.name, class: c.cls.toUpperCase(), race: c.race, level: c.level, ilvl: c.ilvl, items: c.items, profs: c.profs, reportedAt: c.reportedAt}];
+const cachedChars = v => v.map(x => Array.isArray(x) && typeof x[0] === "string" ? clean(x[0], x[1]) : null).filter(Boolean);
+const cachedNights = v => v.map(n => n && typeof n.key === "string" && typeof n.date === "string" ? cleanNight(`${n.key}_${n.date.replace(/-/g, "")}`,
+  {name: n.name, date: n.date, pulls: n.pulls, buffs: Object.fromEntries(Array.isArray(n.buffs) ? n.buffs.filter(Array.isArray) : []),
+    weapon: Object.fromEntries(Array.isArray(n.weapon) ? n.weapon.filter(Array.isArray) : [])}) : null).filter(Boolean);
+
+// one query for the list badge: every night of the last 2 weeks, latest per character; failure just means no badge
+async function loadRecent(fresh, seq) {
+  const hit = !fresh && readCache(RECENT_KEY, RECENT_TTL);
+  if (hit) { setRecent(cachedNights(hit.v)); recentAt = hit.at; return; }
+  const t = new Date(Date.now() - 14 * 864e5), p = v => String(v).padStart(2, "0");
   const since = `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}`;
   try {
     const snap = await getDocs(query(collection(db, "consumes"), where("date", ">=", since)));
+    if (preview || seq !== loadSeq) return;
     setRecent(snap.docs.map(d => cleanNight(d.id, d.data())).filter(Boolean));
+    recentAt = Date.now();
+    writeCache(RECENT_KEY, Object.values(RECENT).map(n => ({key: n.key, name: n.name, date: n.date, pulls: n.pulls, buffs: n.buffs.slice(0, 1), weapon: n.weapon.slice(0, 1)})));
   } catch (e) { /* badge is optional */ }
 }
 function setRecent(nights) {
@@ -459,9 +483,41 @@ function renderDetail(c) {
   $("#app").replaceChildren(...parts);
 }
 
+function showAge() {
+  clearTimeout(freshTimer);
+  const at = Math.min(...[listAt, recentAt].filter(Boolean)), box = $("#fresh");
+  if (preview || !Number.isFinite(at)) return box.replaceChildren();
+  const min = Math.floor((Date.now() - at) / 60e3);
+  box.replaceChildren(min < 1 ? "updated just now · " : `updated ${min} min ago · `,
+    el("a", {href: "#", onclick: e => { e.preventDefault(); box.textContent = "updating…"; load(true); }}, "refresh"));
+  freshTimer = setTimeout(showAge, 60e3);
+}
+
+// a character opened by direct link that the (possibly cached) list lacks or only knows from consumables: read its own doc
+async function ensureChar(id) {
+  if (preview || TRIED.has(id) || !/^[^\/]{1,100}$/.test(id)) return;
+  TRIED.add(id);
+  let c = null;
+  try { const s = await getDoc(doc(db, "armory", id)); if (s.exists()) c = clean(s.id, s.data()); } catch (e) { /* the consumables may still know it */ }
+  if (!c && !CHARS.some(x => x.id === id)) {
+    await loadCons({id});
+    const n = NIGHTS[id] && NIGHTS[id][0];
+    if (n) c = ghost(n);
+  }
+  if (!c || preview) return;
+  CHARS = CHARS.filter(x => x.id !== c.id).concat(c).sort((x, y) => x.name.localeCompare(y.name));
+  indexChars();
+}
+
 async function render() {
   const id = selected();
   const c = id && CHARS.find(x => x.id === id);
+  if (loaded && id && !preview && !TRIED.has(id) && (!c || (c.noGear && fromCache))) {
+    $("#app").replaceChildren(el("div", {class: "msg"}, "Loading…"));
+    await ensureChar(id);
+    if (selected() === id) render();
+    return;
+  }
   if (c) {
     renderDetail(c);
     loadCons(c).then(() => { if (selected() === id) renderDetail(c); });
@@ -475,22 +531,21 @@ async function render() {
   } else renderList();
 }
 
-async function load() {
-  const [a, g, r] = await Promise.allSettled([getDocs(collection(db, "armory")), getDoc(doc(db, "guild", "roster")), getDoc(doc(db, "rosters", "main"))]);
-  if (preview) return;
+async function load(fresh) {
+  const seq = ++loadSeq, hit = !fresh && readCache(LIST_KEY, LIST_TTL), list = hit ? cachedChars(hit.v) : [];
+  const [a, g, r] = await Promise.allSettled([list.length ? null : getDocs(collection(db, "armory")), getDoc(doc(db, "guild", "roster")), getDoc(doc(db, "rosters", "main"))]);
+  if (preview || seq !== loadSeq) return;
+  if (fresh) { NIGHTS = Object.create(null); TRIED.clear(); }
   if (g.status === "fulfilled" && g.value.exists()) setGuild(g.value.data());
   if (r.status === "fulfilled" && r.value.exists()) setRoster(r.value.data());
-  if (a.status === "fulfilled") { CHARS = a.value.docs.map(d => clean(d.id, d.data())).filter(Boolean); err = ""; }
-  else err = "Could not load: " + a.reason.message;
+  if (list.length) { CHARS = list; listAt = hit.at; fromCache = true; err = ""; }
+  else if (a.status === "fulfilled") {
+    CHARS = a.value.docs.map(d => clean(d.id, d.data())).filter(Boolean); err = ""; listAt = Date.now(); fromCache = false;
+    writeCache(LIST_KEY, CHARS.map(packChar));
+  } else err = "Could not load: " + a.reason.message;
   CHARS.sort((x, y) => x.name.localeCompare(y.name));
-  const want = selected();
-  if (want && !CHARS.some(x => x.id === want)) { // direct link to a character with consumables but no gear
-    await loadCons({id: want});
-    const n = NIGHTS[want] && NIGHTS[want][0];
-    if (n) CHARS.push(ghost(n));
-  }
-  indexChars(); loaded = true; render();
-  loadRecent().then(() => { addGhosts(); indexChars(); if (!selected()) render(); });
+  indexChars(); loaded = true; render(); showAge();
+  loadRecent(fresh, seq).then(() => { if (preview || seq !== loadSeq) return; addGhosts(); indexChars(); showAge(); if (!selected()) render(); });
 }
 
 applyHash();
@@ -513,7 +568,7 @@ window.armoryPreview = ({armory = [], guild = null, roster = null, names = {}, c
   if (roster) setRoster(roster);
   Object.assign(ITEM_NAMES, names);
   CHARS = armory.map(d => clean(d.id, d)).filter(Boolean).sort((x, y) => x.name.localeCompare(y.name));
-  addGhosts(); indexChars(); loaded = true; err = ""; render();
+  addGhosts(); indexChars(); loaded = true; err = ""; render(); showAge();
 };
 </script>
 </body>

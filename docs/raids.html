@@ -116,6 +116,7 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
 .chip.no{color:var(--danger);border-color:#6b2f2f}
 .cbody{padding:4px 14px 12px;background:var(--panel2);border-top:1px solid #20242d}
 .cbody .sh{color:var(--muted);font-size:12px;padding:8px 0 2px}
+.maybe{padding:2px 0;overflow-wrap:anywhere}
 .srow{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.2fr);gap:10px;align-items:baseline;padding:2px 0}
 .srow .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srow .sp,.srow .nk{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -159,7 +160,7 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
   main:has(>.panel.who) .night{break-inside:avoid}
   .cbody{columns:3;column-gap:28px}
   .cbody .sh{break-after:avoid}
-  .cbody .srow{break-inside:avoid}
+  .cbody .srow,.cbody .maybe{break-inside:avoid}
 }
 </style>
 </head>
@@ -185,7 +186,8 @@ button.chip.sel{border-color:var(--gold);color:var(--gold)}
 // cleanRaid() is the one place that knows the document shape; nightOf() is the one place that knows what a "night" is.
 import { firebaseConfig } from "./firebase-config.js";
 import { WEAKER } from "./armory-data.js?v=3";
-import { itemAnchor } from "./items.js?v=4";
+import { itemAnchor } from "./items.js?v=5";
+import { fmtTime, fmtDayTime, fmtDayStr } from "./dates.js?v=1";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, query, orderBy, limit, startAfter, where, documentId, getDocs, doc, getDoc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { officerAccess } from "./officer.js?v=2";
@@ -270,8 +272,8 @@ const parseDay = s => {
   const d = new Date(+m[1], +m[2] - 1, +m[3]);
   return d.getFullYear() === +m[1] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3] ? d : null;
 };
-const dayText = (s, wd) => { const d = parseDay(s); return d ? d.toLocaleDateString(undefined, {weekday: wd ? "long" : "short", year: "numeric", month: "short", day: "numeric"}) : s; };
-const hhmm = t => new Date(t * 1000).toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"});
+const dayText = s => parseDay(s) ? fmtDayStr(s) : s;
+const hhmm = t => fmtTime(t * 1000);
 const durText = s => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${pad2(m % 60)}m` : `${m}m`; };
 
 // a raid night's date is the calendar date (local time) of the time minus 6 hours
@@ -517,7 +519,11 @@ async function rhRun(id) {
   clearTimeout(rhTimer); rhTimer = setTimeout(rerender, 80);
   rhPump();
 }
+let reTimer = 0;
+// background updates: wait while a dropdown has focus, so it isn't closed under the user
 function rerender() {
+  clearTimeout(reTimer);
+  if (document.activeElement && document.activeElement.tagName === "SELECT") { reTimer = setTimeout(rerender, 300); return; }
   const a = document.activeElement, q = a && a.id === "q" ? a.selectionStart : -1;
   render();
   if (q >= 0 && $("#q")) { $("#q").focus(); $("#q").setSelectionRange(q, q); }
@@ -528,9 +534,10 @@ const famOf = k => PERSON[k] || k;
 const known = k => k in CHAR || k in RCHAR;
 const charInfo = k => CHAR[k] ? {name: CHAR[k].n, cls: clsName(CHAR[k].c)} : RCHAR[k] ? {name: RCHAR[k].name, cls: RCHAR[k].cls} : null;
 // order: the guild's Discord name, then a name inside ()/[] (or the text before them when the nickname doesn't start with them), then the whole nickname
-// -> {k, weak} or null (unlinked); weak = matched by the text outside brackets only. Names pointing at different people are unlinked
-// unless exactly one of them is in the group's roster.
-function matchNick(nick, gid) {
+// -> {k, weak, word} or null (unlinked); weak = matched by the text outside brackets only. Names pointing at different people are unlinked
+// unless exactly one of them is in the group's roster. With no known name at all, a part that is one word of exactly one
+// roster member's character name links too (word: true, weak), unless the sign-up's class (cls) is another one.
+function matchNick(nick, gid, cls) {
   const mine = new Set((ROSTER[gid] || []).map(m => m.k));
   const pick = ks => ks.find(k => mine.has(k)) || ks.find(k => !CHAR[k] || !CHAR[k].m) || ks[0];
   const whole = fold(nick).replace(/\s+/g, " ").trim();
@@ -539,17 +546,58 @@ function matchNick(nick, gid) {
   const names = t => t.split("/").map(x => fold(x).replace(/\s+/g, " ").trim()).filter(known);
   const a = names(out), b = ins.flatMap(names);
   let all = [...new Set([...a, ...b])];
+  if (!all.length) {
+    const parts = new Set([out, ...ins].flatMap(t => t.split("/")).map(x => fold(x).replace(/\s+/g, " ").trim()).filter(Boolean));
+    const hits = (ROSTER[gid] || []).filter(m => wordsOf(m.k).some(w => parts.has(w))).map(m => m.k);
+    if (new Set(hits.map(famOf)).size !== 1) return null;
+    const real = String(cls).toUpperCase(), k = hits.find(h => { const c = (charInfo(h) || {cls: "Unknown"}).cls; return !CLASSES.has(real) || c === "Unknown" || c === clsName(real); });
+    return k ? {k, weak: true, word: true} : null;
+  }
   if (new Set(all.map(famOf)).size > 1) all = all.filter(k => mine.has(k));
   if (!all.length || new Set(all.map(famOf)).size !== 1) return null;
   return {k: pick(all), weak: !all.some(k => b.includes(k))};
 }
+const wordsOf = s => fold(s).match(/\p{L}+/gu) || [];
 // one event's answers with the matched character (ch) and its person (fam)
 function entriesOf(ev, rh) {
-  return rh.list.map(e => {
-    const m = matchNick(e.nick, ev.gid), k = m ? m.k : "", ch = k ? charInfo(k) : null;
+  const found = rh.list.map(e => matchNick(e.nick, ev.gid, e.cls)), claims = Object.create(null);
+  for (const m of found) if (m) claims[famOf(m.k)] = (claims[famOf(m.k)] || 0) + 1;
+  return rh.list.map((e, i) => {
+    // a one-word link is dropped when another sign-up points at the same person
+    const m = found[i] && !(found[i].word && claims[famOf(found[i].k)] > 1) ? found[i] : null, k = m ? m.k : "", ch = k ? charInfo(k) : null;
     return {weak: !!m && m.weak, nick: e.nick, kind: kindOf(e), role: ROLES.includes(e.role) ? e.role : "Other", cls: CLASSES.has(e.cls.toUpperCase()) ? clsName(e.cls) : ch ? ch.cls : "Unknown",
       spec: e.spec, ch, fam: k ? famOf(k) : ""};
   });
+}
+// one or two letters apart
+function closeWords(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return false;
+  let prev = Array.from({length: b.length + 1}, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = row;
+  }
+  return prev[b.length] <= 2;
+}
+const alike = (a, b) => (a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4)) || (a.length >= 5 && b.length >= 5 && closeWords(a, b));
+// sign-ups that look like a group member who has none, never linked: only pairs where each side has no other candidate
+// -> [{e: entry, m: roster member, f: the member's person}]
+function possibleOf(ev, en) {
+  const taken = new Set(en.map(e => e.fam).filter(Boolean)), members = new Map();
+  for (const m of ROSTER[ev.gid] || []) {
+    const f = famOf(m.k);
+    if (!taken.has(f)) (members.get(f) || members.set(f, []).get(f)).push(m);
+  }
+  const pairs = [];
+  for (const e of en) if (!e.fam) {
+    const nick = wordsOf(e.nick);
+    for (const [f, chars] of members) {
+      const m = chars.find(c => (e.cls === "Unknown" || c.cls === e.cls) && wordsOf(c.k).some(w => nick.some(n => alike(n, w))));
+      if (m) pairs.push({e, m, f});
+    }
+  }
+  return pairs.filter(p => pairs.filter(x => x.e === p.e).length === 1 && pairs.filter(x => x.f === p.f).length === 1);
 }
 const rhOf = ev => ev.eventId ? RH[ev.eventId] : undefined;
 const dayStr = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
@@ -857,14 +905,13 @@ function nightsPanel(rows) {
 
 // ---- Players: one raid group, only runs with MIN_RAID+ players, one column per run
 const bigRun = r => present(r) >= MIN_RAID;
-const ZONE_SHORT = {"Onyxia's Lair": "Ony", "Molten Core": "MC", "Blackwing Lair": "BWL", "Zul'Gurub": "ZG", "Ruins of Ahn'Qiraj": "AQ20", "Temple of Ahn'Qiraj": "AQ40", "Naxxramas": "Naxx"};
+const ZONE_SHORT = {"The Barrow Deeps": "Barrow", "Hyjal Summit": "Hyjal", "Blackrock Spire": "BRS", "Onyxia's Lair": "Ony", "Molten Core": "MC", "Blackwing Lair": "BWL", "Zul'Gurub": "ZG", "Ruins of Ahn'Qiraj": "AQ20", "Temple of Ahn'Qiraj": "AQ40", "Naxxramas": "Naxx"};
 function zoneShort(z) {
   if (!z) return "-";
   if (ZONE_SHORT[z]) return ZONE_SHORT[z];
-  const w = z.split(/\s+/);
+  const w = z.replace(/^The /, "").split(/\s+/);
   return (w.length > 1 && w.map(x => /^[A-Z]/.test(x) ? x[0] : "").join("")) || z.slice(0, 5);
 }
-const shortDay = s => { const d = parseDay(s); return d ? d.toLocaleDateString(undefined, {month: "short", day: "numeric"}) : s; };
 const CELL = {came: ["✓", "c", "Came"], bench: ["B", "b", "Benched"], excused: ["E", "e", "Excused"], noshow: ["N", "n", "No-show"], missed: ["–", "m", "Missed"]};
 const CELL_SRC = {officer: "marked by an officer", roster: "benched on the roster at raid time", rh: "Raid-Helper Bench answer"};
 
@@ -959,7 +1006,7 @@ function playersPanel(g) {
     el("thead", {}, el("tr", {}, th("name", "Player", "pn"), th("came", "Runs"), th("pct", "%"), th("bench", "Benched"), th("excused", "Excused"), th("noshow", "No-show"),
       th("missed", "Missed"), th("signed", "Signed"),
       cols.slice(0, shown).map(r => el("th", {class: "pr", scope: "col"}, el("button", {class: "sort", title: `${r.zone || "Raid"} - ${dayText(r.date)} (open the run)`, onclick: () => open(r.id)},
-        `${shortDay(r.date)} · ${zoneShort(r.zone)}`))))),
+        `${dayText(r.date)} · ${zoneShort(r.zone)}`))))),
     el("tbody", {}, rows.map(p => el("tr", {},
       el("td", {class: "pn"}, el("a", {class: "nm", style: `color:var(--${p.cls})`, href: "armory.html#c=" + encodeURIComponent(p.key), title: p.name}, p.name)),
       el("td", {}, `${p.came} / ${p.n}`), el("td", {class: p.pct >= 80 ? "ok" : p.pct > 0 ? "warn" : "mute"}, p.n ? `${p.pct}%` : "-"),
@@ -997,8 +1044,8 @@ function renderList() {
     } else if (F.view === "players") {
       parts.push(playersPanel(curPG));
     } else parts.push(nightsPanel(rows));
-    parts.push(el("div", {class: "foot"}, full ? el("span", {class: "small"}, "That's every recorded run.")
-      : el("button", {disabled: loading, onclick: loadMore}, loading ? "Loading…" : `Load ${PAGE} older`)));
+    if (!full) parts.push(el("div", {class: "foot"}, el("button", {disabled: loading, onclick: loadMore}, loading ? "Loading…" : `Load ${PAGE} older`)));
+    else if (F.view !== "cal") parts.push(el("div", {class: "foot"}, el("span", {class: "small"}, "That's every recorded run.")));
   }
   $("#app").replaceChildren(...parts);
   if (jump) { const n = document.getElementById("ev-" + jump); if (n) n.scrollIntoView({block: "start"}); if (n || eventsLoaded) jump = ""; }
@@ -1023,7 +1070,7 @@ function toggleEvent(ev) {
 function countChips(ev) {
   const rh = rhOf(ev);
   if (!ev.eventId) return el("span", {class: "mute"}, "-");
-  if (rh === undefined || rh === "loading") return el("span", {class: "mute"}, rh ? "Loading…" : "");
+  if (rh === undefined || rh === "loading") return el("span", {class: "mute"}, rh ? "Loading…" : "open to load");
   if (!rh) return el("span", {class: "mute"}, "unavailable");
   const n = {signed: 0, tentative: 0, late: 0, bench: 0, absent: 0};
   for (const e of rh.list) n[kindOf({cls: e.cls, st: e.st})]++;
@@ -1053,10 +1100,13 @@ function eventBody(ev) {
   if (!en.length) body.append(el("div", {class: "pad"}, "Nobody has answered yet."));
   const ros = ROSTER[ev.gid];
   if (ros) {
-    const fams = new Set(en.map(e => e.fam).filter(Boolean));
+    const fams = new Set(en.map(e => e.fam).filter(Boolean)), maybe = possibleOf(ev, en);
+    for (const p of maybe) fams.add(p.f);
     const none = ros.filter(m => !fams.has(famOf(m.k)));
     if (none.length) body.append(el("div", {class: "sh"}, `No answer (${none.length})`), el("div", {class: "chips", style: "padding-bottom:4px"},
       none.map(m => el("span", {class: "chip", style: `color:var(--${m.cls})`}, m.name, m.bench ? el("span", {class: "small", style: "margin-left:4px"}, "bench") : null))));
+    if (maybe.length) body.append(el("div", {class: "sh"}, `Maybe answered under another name (${maybe.length})`),
+      ...maybe.map(p => el("div", {class: "maybe"}, el("span", {style: `color:var(--${p.m.cls})`}, p.m.name), ": possibly ", p.e.nick)));
   }
   return body;
 }
@@ -1066,15 +1116,16 @@ function calPanel() {
     el("span", {}, "Event"), el("span", {}, "Sign-ups"), el("span", {class: "lk"}, "Links")));
   const evs = calEvents(), today = dayStr(new Date());
   evs.filter(e => e.date >= today).slice(0, 3).forEach(rhEnsure);
+  evs.filter(e => e.date < today).slice(0, 10).forEach(rhEnsure);
   for (const ev of evs) {
-    const open = OPEN.has(ev.id), d = parseDay(ev.date), rh = rhOf(ev);
+    const open = OPEN.has(ev.id), rh = rhOf(ev);
     if (open) rhEnsure(ev);
     const links = [ev.url ? el("a", {href: ev.url, target: "_blank", rel: "noopener noreferrer", onclick: e => e.stopPropagation()}, "Discord") : null,
-      runsOf(ev).map(r => el("a", {href: "#r=" + encodeURIComponent(r.id), onclick: e => { e.stopPropagation(); fromList = true; }}, "Run"))];
+      runsOf(ev).map(r => el("a", {href: "#r=" + encodeURIComponent(r.id), title: r.zone || "Raid run", onclick: e => { e.stopPropagation(); fromList = true; }}, r.zone ? zoneShort(r.zone) : "Run"))];
     list.append(el("div", {class: "evw", id: "ev-" + ev.id}, el("div", {class: "crow" + (open ? " open" : ""), tabindex: "0", role: "button", "aria-expanded": String(open),
       onclick: () => toggleEvent(ev), onkeydown: e => { if (e.key === "Enter") toggleEvent(ev); }},
       el("span", {class: "dt"}, dayText(ev.date), ev.date >= today ? el("span", {class: "tag need", style: "margin-left:6px"}, "upcoming") : null),
-      el("span", {class: "wd"}, d.toLocaleDateString(undefined, {weekday: "short"}) + (rh && rh !== "loading" && rh.start ? " " + hhmm(rh.start) : "")),
+      el("span", {class: "wd"}, rh && rh !== "loading" && rh.start ? hhmm(rh.start) : "-"),
       el("span", {class: "grp", title: gidName(ev.gid)}, gidName(ev.gid)), el("span", {class: "ti", title: ev.title}, ev.title || "-"),
       el("span", {class: "cn"}, countChips(ev)), el("span", {class: "lk"}, links)), open ? eventBody(ev) : null));
   }
@@ -1150,8 +1201,8 @@ function lootSection(r) {
     const list = merged(r) && CHIP.gid ? res.list.filter(a => wg(a) === CHIP.gid) : res.list;
     if (!list.length) sec.append(el("div", {class: "pad"}, res.list.length ? "No awards for this group." : r.awards ? "No loot awards recorded for this run." : "No loot awards recorded for this night."));
     for (const a of list) {
-      const t = new Date(a.t * 1000), it = a.itemID, nm = ITEM_NAMES[it];
-      sec.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: t.toLocaleString()}, el("span", {class: "t"}, hhmm(a.t)),
+      const t = a.t * 1000, it = a.itemID, nm = ITEM_NAMES[it];
+      sec.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: fmtDayTime(t)}, el("span", {class: "t"}, hhmm(a.t)),
         el("span", {class: "item"}, it ? itemAnchor(it, nm) : itemName(0)),
         el("span", {class: "win", style: `color:var(--${cls[fold(a.winner)] || "Unknown"})`}, a.winner),
         el("span", {class: "ans"}, answerTag(a)),
@@ -1211,6 +1262,7 @@ function signupsSection(r) {
       if (a.seen > 0 && g === ev.gid) came.set(famOf(k), a);
     }
     const asked = new Set(en.map(e => e.fam).filter(Boolean));
+    const maybe = possibleOf(ev, en), mayF = new Set(maybe.map(p => p.f));
     const yes = en.filter(e => (e.kind === "signed" || e.kind === "tentative" || e.kind === "late") && e.fam);
     const nm = e => e.ch.name + (e.kind === "tentative" || e.kind === "late" ? ` (${e.kind})` : "");
     const chips = list => list.length ? list.map(([n, cls, extra, nick]) => el("span", {class: "chip", title: nick || n, style: `color:var(--${cls})`}, n, extra ? el("span", {class: "small", style: "margin-left:4px"}, extra) : null)) : el("span", {class: "mute"}, "-");
@@ -1221,8 +1273,10 @@ function signupsSection(r) {
       list.length ? el("div", {class: "mlist"}, list.map(e => markRow(r, e.ch.name, e.ch.cls, resolve(c, e.fam), e.kind === "signed" ? "" : e.kind))) : el("span", {class: "mute"}, "-"));
     const unlinked = en.filter(e => !e.fam);
     sec.append(row("Signed and came", yes.filter(e => came.has(e.fam)).map(mk)), mrows("Signed but didn't come", yes.filter(e => !came.has(e.fam))),
-      row("Came without signing up", [...came].filter(([f]) => !asked.has(f)).map(([, a]) => [a.name, a.cls, ""])),
+      row("Came without signing up", [...came].filter(([f]) => !asked.has(f) && !mayF.has(f)).map(([, a]) => [a.name, a.cls, ""])),
       row("Benched (Raid-Helper)", en.filter(e => e.kind === "bench" && e.fam).map(mk)), row("Absence noted", en.filter(e => e.kind === "absent" && e.fam).map(mk)));
+    if (maybe.length) sec.append(row("Maybe signed up under another name", maybe.map(p =>
+      [p.m.name, p.m.cls, `${came.has(p.f) ? "came" : "not seen"}, possibly ${p.e.nick}${p.e.kind === "signed" ? "" : " (" + p.e.kind + ")"}`])));
     if (unlinked.length) sec.append(el("div", {class: "consnote"}, `${unlinked.length} sign-up${unlinked.length === 1 ? "" : "s"} couldn't be linked to a character and ${unlinked.length === 1 ? "isn't" : "aren't"} compared: ${unlinked.map(e => e.nick).join(", ")}`));
     sec.append(el("div", {class: "consnote"}, "Attendance is what the officer's addon saw. A person who played another character counts as there."));
   }
@@ -1234,8 +1288,14 @@ function rosterSection(r) {
   const sec = el("section", {class: "panel"}, el("h2", {}, "Roster members not in the raid"));
   if (officer && MARKS_OK === false) sec.append(el("div", {class: "consnote"}, "Bench marks turn on once the database rule is published."));
   for (const g of r.gids) {
-    const c = runCtx(g, r, rhBenchOf(g, r.date)), signed = new Set();
-    for (const ev of eventsOf(r)) if (ev.gid === g) { const rh = rhOf(ev); if (rh && rh !== "loading") for (const e of entriesOf(ev, rh)) if (e.fam && ["signed", "tentative", "late"].includes(e.kind)) signed.add(e.fam); }
+    const c = runCtx(g, r, rhBenchOf(g, r.date)), signed = new Set(), maybe = new Map();
+    for (const ev of eventsOf(r)) if (ev.gid === g) {
+      const rh = rhOf(ev);
+      if (!rh || rh === "loading") continue;
+      const en = entriesOf(ev, rh);
+      for (const e of en) if (e.fam && ["signed", "tentative", "late"].includes(e.kind)) signed.add(e.fam);
+      for (const p of possibleOf(ev, en)) maybe.set(p.f, p.e.nick);
+    }
     const members = membersOf(c), seenF = new Set();
     const rows = [...members, ...extraMarked(c, members)].map(m => ({m, f: famOf(m.k), s: resolve(c, famOf(m.k))})).filter(x => {
       if (seenF.has(x.f)) return false;
@@ -1247,7 +1307,7 @@ function rosterSection(r) {
     }).sort((x, y) => x.m.cls.localeCompare(y.m.cls) || x.m.name.localeCompare(y.m.name));
     if (merged(r)) sec.append(el("div", {class: "evh"}, el("span", {class: "tag grp"}, shortG(r, g))));
     if (!c.list && !ROSTER[g]) { sec.append(el("div", {class: "pad"}, "No roster known for this group.")); continue; }
-    sec.append(rows.length ? el("div", {class: "cbody", style: "background:none;border:0;padding-top:0"}, rows.map(x => markRow(r, x.m.name, x.m.cls, x.s))) : el("div", {class: "pad"}, "Everyone on the roster was there, signed up or is accounted for."));
+    sec.append(rows.length ? el("div", {class: "cbody", style: "background:none;border:0;padding-top:0"}, rows.map(x => markRow(r, x.m.name, x.m.cls, x.s, maybe.has(x.f) ? "maybe answered as " + maybe.get(x.f) : ""))) : el("div", {class: "pad"}, "Everyone on the roster was there, signed up or is accounted for."));
     sec.append(el("div", {class: "consnote"}, c.list ? "Roster as it was at raid time." : "This run has no roster snapshot: the current roster is used (its bench slots are left out)."));
   }
   return sec;
@@ -1264,7 +1324,7 @@ function renderDetail(id) {
   }
   const when = [r.start && hhmm(r.start), r.end && hhmm(r.end)].filter(Boolean).join(" – ");
   const dur = r.start && r.end > r.start ? durText(r.end - r.start) : "";
-  const parts = [back, el("section", {class: "panel who"}, el("b", {}, dayText(r.date, true)), el("span", {}, merged(r) ? el("span", {class: "tag grp", style: "margin-right:6px"}, "merged") : null, groupName(r)),
+  const parts = [back, el("section", {class: "panel who"}, el("b", {}, dayText(r.date)), el("span", {}, merged(r) ? el("span", {class: "tag grp", style: "margin-right:6px"}, "merged") : null, groupName(r)),
     r.zone ? el("span", {}, r.zone) : null, when ? el("span", {class: "small"}, when + (dur ? ` · ${dur}` : "")) : null,
     el("span", {class: "spacer"}),
     r.wcl ? el("a", {class: "btn", href: r.wcl, target: "_blank", rel: "noopener noreferrer"}, "Warcraft Logs") : null),

@@ -77,6 +77,7 @@ details.s>summary:hover{background:var(--panel2)}
 // Officer-only loot council log (Firestore lootLog, written by an officer's helper), organised per raid group and loot
 // session. Same unlock and paging as audit.html; render() works on plain arrays (see window.lootLogPreview).
 import { firebaseConfig } from "./firebase-config.js";
+import { fmtDay, fmtTime, fmtDayTime } from "./dates.js?v=1";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, query, orderBy, limit, onSnapshot, getDoc, getDocs, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { officerAccess } from "./officer.js?v=2";
@@ -106,9 +107,8 @@ const F = {group: "", kind: "", q: ""};
 const OPEN = new Map(); // session key -> open/closed once the officer toggled it
 
 const fold = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const dayText = d => d.toLocaleDateString(undefined, {weekday: "short", year: "numeric", month: "short", day: "numeric"});
-const hm = d => d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"});
-const hhmm = d => d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+const hm = d => fmtTime(d);
+const hhmm = d => fmtTime(d, true);
 
 // same as audit.html (keep the two in step)
 const lootWho = d => d.by || "Someone";
@@ -221,7 +221,7 @@ function entryRow(e) {
     : e.i ? `item #${e.i}` : null;
   const kids = [];
   for (const m of [meta.join(" · "), item]) if (m) { if (kids.length) kids.push(" · "); kids.push(m); }
-  return el("div", {class: "e", title: new Date(e.t * 1000).toLocaleString()},
+  return el("div", {class: "e", title: fmtDayTime(e.t * 1000)},
     el("span", {class: "t"}, hhmm(new Date(e.t * 1000))),
     el("span", {class: "k k-" + e.k.replace(/[^a-z_]/g, ""), title: e.k}, e.k),
     el("span", {class: "txt"}, lootText(e)),
@@ -271,7 +271,7 @@ function render() {
       const key = g + "|" + sid, first = new Date(asc[0].t * 1000);
       const st = asc.find(e => e.k === "start");
       const d = el("details", {class: "s"}, el("summary", {},
-        el("span", {class: "s-title"}, sid === "-" ? "No session" : `${dayText(first)} ${hm(first)}`),
+        el("span", {class: "s-title"}, sid === "-" ? "No session" : `${fmtDay(first)} ${hm(first)}`),
         sid === "-" ? null : el("span", {class: "small", title: "Session id"}, sid.length > 14 ? sid.slice(0, 14) + "…" : sid),
         st && st.by ? el("span", {class: "small"}, `started by ${st.by}`) : null,
         el("span", {class: "small"}, `${asc.length} entr${asc.length === 1 ? "y" : "ies"}`)),

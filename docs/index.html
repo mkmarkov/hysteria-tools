@@ -378,6 +378,7 @@ import { initializeFirestore, doc, collection, onSnapshot, runTransaction, serve
 import { officerAccess } from "./officer.js?v=2";
 import { auditEntry, auditRef } from "./audit.js";
 import { replaceMarks, markTip } from "./replace.js";
+import { fmtDay } from "./dates.js?v=1";
 let access = null; // officer sign-in (startAuth)
 
 const ROLE = {
@@ -715,7 +716,7 @@ function renderBench() {
   const target = $("#benchList"), top = target.scrollTop, list = document.createElement("div"); // built off-screen, swapped in at the end
   document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === pview));
   $("#guildInfo").textContent = !G ? "" : G.error ? "The guild list couldn't be loaded (" + G.error + ")."
-    : G.at ? "Guild list from the sync on " + new Date(G.at).toLocaleDateString(undefined, {day:"numeric", month:"short", year:"numeric"}) : "";
+    : G.at ? "Guild list from the sync on " + fmtDay(G.at) : "";
   const flagged = S.groups.reduce((n, g) => n + g.slots.filter(s => s.old).length, 0);
   $("#flagInfo").textContent = flagged ? `⚠ ${flagged} group member${flagged > 1 ? "s" : ""} from the old list still need linking: click 🔗 on them, or drop a character on them.` : "";
   const ib = $("#infoBtn"); // the info lives in a popover; the icon is orange while there is something to link

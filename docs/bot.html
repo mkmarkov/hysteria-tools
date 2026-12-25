@@ -80,6 +80,7 @@ textarea{width:100%;min-height:80px;font-family:ui-monospace,Consolas,monospace;
 // config.toml defaults); the bot reads them every ~15 s and reports what it applied in botconfig/status.
 // Access uses the roster's officer unlock (same Firebase sign-in); the Firestore rules enforce it.
 import { firebaseConfig } from "./firebase-config.js";
+import { fmtDayTime } from "./dates.js?v=1";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, doc, onSnapshot, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { officerAccess } from "./officer.js?v=2";
@@ -174,7 +175,7 @@ function updatePill() {
   const st = $("#botState");
   st.className = "pill " + (online ? "on" : "off");
   st.textContent = online ? "Bot online" : "Bot offline";
-  st.title = seen ? "Last seen " + new Date(seen).toLocaleString() : "Never seen";
+  st.title = seen ? "Last seen " + fmtDayTime(seen) : "Never seen";
   return online;
 }
 
@@ -195,7 +196,7 @@ function render() {
   if (STATUS.chatOn === false) banners.push(el("div", {class: "banner warn"},
     "Chat is switched off on the bot itself (no persona or API key configured), so these settings have no effect until that's fixed."));
   if (!online) banners.push(el("div", {class: "banner bad"},
-    "The bot hasn't checked in for over 10 minutes" + (seen ? ` (last seen ${new Date(seen).toLocaleString()})` : "") + ". Saved changes apply when it's back."));
+    "The bot hasn't checked in for over 10 minutes" + (seen ? ` (last seen ${fmtDayTime(seen)})` : "") + ". Saved changes apply when it's back."));
   if (saveNote) banners.push(saveNote);
 
   const rows = [];
@@ -267,7 +268,7 @@ function render() {
     el("section", {class: "panel"},
       el("div", {class: "phead"}, el("span", {class: "ttl"}, "Chat"),
         el("span", {class: "small"}, (grok ? "Provider: Grok" : `Provider: ${STATUS.provider || "?"} · model settings only apply with Grok`)
-          + (applied ? ` · last applied ${new Date(applied).toLocaleString()}` : ""))),
+          + (applied ? ` · last applied ${fmtDayTime(applied)}` : ""))),
       rows,
       logRows.length ? [el("div", {class: "phead", style: "border-top:1px solid var(--line)"}, el("span", {class: "ttl"}, "Raid logs"),
         el("span", {class: "small"}, "Used by the bot's answers about raids. The raid history page counts consumables with its own list.")), ...logRows] : null,
@@ -330,7 +331,7 @@ let PERSONA = null, PERSONA_LOADED = false, HISTORY = [], pDirty = false, pSavin
 let PERSONA_REF = null;
 const pel = {};
 const fmtN = n => n.toLocaleString("en-US");
-const when = ms => ms ? new Date(Number(ms)).toLocaleString() : "";
+const when = ms => ms ? fmtDayTime(Number(ms)) : "";
 
 function buildPersona() {
   pel.meta = el("span", {class: "small"});

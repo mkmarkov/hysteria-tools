@@ -100,6 +100,7 @@ import { getFirestore, doc, collection, onSnapshot, writeBatch, serverTimestamp 
 import { officerAccess } from "./officer.js?v=2";
 import { auditEntry, auditRef } from "./audit.js";
 import { openPlayerList, savePlayerList, askBot } from "./players.js";
+import { fmtDayTime } from "./dates.js?v=1";
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -409,8 +410,8 @@ function accept(data) {
   const when = t == null ? null : typeof t === "number" ? new Date(t < 1e12 ? t * 1000 : t)
     : t.toDate ? t.toDate() : new Date(t);
   const scanned = typeof D.rosterExportedAt === "number" ? new Date(D.rosterExportedAt < 1e12 ? D.rosterExportedAt * 1000 : D.rosterExportedAt) : null;
-  $("#updated").textContent = (when && !isNaN(when) ? "Updated " + when.toLocaleString() : "")
-    + (scanned && !isNaN(scanned) ? " · guild roster scanned " + scanned.toLocaleString() : "") + (D.guild ? " · " + D.guild : "");
+  $("#updated").textContent = (when && !isNaN(when) ? "Updated " + fmtDayTime(when) : "")
+    + (scanned && !isNaN(scanned) ? " · guild roster scanned " + fmtDayTime(scanned) : "") + (D.guild ? " · " + D.guild : "");
   render();
 }
 // for local testing with sample data from the console; previewEdits ({key: linkEdit}) shows the officer view

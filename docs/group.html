@@ -224,7 +224,9 @@ import { applyOp, describeOp, OpError, CLASSES, SCHEMA, slotName, isCurrentState
 import { auditEntry, auditRef } from "./audit.js";
 import { replaceMarks, markTip } from "./replace.js";
 import { officerAccess } from "./officer.js?v=2";
+import { itemAnchor } from "./items.js?v=5";
 import { openPlayerList, savePlayerList, fmtDay } from "./players.js";
+import { fmtDay as dayOf, fmtTime, fmtDayTime } from "./dates.js?v=1";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { initializeFirestore, doc, collection, query, where, orderBy, limit, getDocs, setDoc, writeBatch, onSnapshot,
   runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -1010,14 +1012,11 @@ function buildScheduleCard(g) {
 
 // ---------- loot (view only; awards uploaded from the guild addon, see loot.html) ----------
 const OTHER_REASONS = new Set(["disenchant", "bank"]);
-const QUALITY = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000", "#e6cc80", "#00ccff"];
 const ITEM_NAMES = {};
-const ITEM_URL = id => `https://www.wowhead.com/classic/item=${id}`;
 const toDate = t => new Date(t * 1000);
 const itemId = a => a.itemID || Number((/^item:(\d+)/.exec(a.item || "") || [])[1]) || 0;
 const itemName = id => (ITEM_NAMES[id] && ITEM_NAMES[id].n) || (id ? `Item ${id}` : "Unknown item");
-const itemLink = id => id ? el("a", {href: ITEM_URL(id), target: "_blank", rel: "noopener",
-  style: ITEM_NAMES[id] && QUALITY[ITEM_NAMES[id].q] ? `color:${QUALITY[ITEM_NAMES[id].q]}` : null}, itemName(id)) : itemName(0);
+const itemLink = id => id ? itemAnchor(id, ITEM_NAMES[id], true) : itemName(0);
 const isOther = a => OTHER_REASONS.has(fold(a.reason));
 const clsOf = n => { const c = gchar(n) || (G && G.chars.find(x => fold(x.name) === fold(n))); return c ? c.cls : "Unknown"; };
 function cleanAward(id, d) {
@@ -1038,11 +1037,8 @@ function lootFor(g) {
   if (LOCAL && !localTest) return {list: [], err: ""};
   LOOT.set(g.id, null);
   Promise.all([getDocs(query(collection(db, "loot"), where("gid", "==", g.id))),
-               getDocs(query(collection(db, "loot"), where("group", "==", g.name)))]).then(([a, b]) => {
-    const byId = new Map();
-    for (const d of a.docs) byId.set(d.id, d);
-    for (const d of b.docs) if (!d.data().gid) byId.set(d.id, d);
-    const list = [...byId.values()].map(d => cleanAward(d.id, d.data())).filter(Boolean).sort((x, y) => y.t - x.t);
+               getDocs(query(collection(db, "loot"), where("gid", "==", "")))]).then(([a, b]) => {
+    const list = [...a.docs, ...b.docs.filter(d => d.data().group === g.name)].map(d => cleanAward(d.id, d.data())).filter(Boolean).sort((x, y) => y.t - x.t);
     LOOT.set(g.id, {list, err: ""});
   }).catch(e => {
     LOOT.set(g.id, {list: [], err: denied(e) ? "The loot history can't be read yet: its Firestore rules aren't published." : "Could not load the loot: " + e.message});
@@ -1089,12 +1085,12 @@ function lootView(g) {
       night = k;
       let n = 0; for (let j = i; j < rows.length && nightKey(rows[j]) === k; j++) n++;
       const where_ = [...new Set(rows.slice(i, i + n).map(x => x.instance).filter(Boolean))].join(", ");
-      list.append(el("div", {class: "night"}, el("b", {}, d.toLocaleDateString(undefined, {weekday: "short", year: "numeric", month: "short", day: "numeric"})),
+      list.append(el("div", {class: "night"}, el("b", {}, dayOf(d)),
         where_ ? el("span", {class: "small"}, where_) : null, el("span", {class: "small"}, `${n} item${n === 1 ? "" : "s"}`)));
     }
     const rep = a.replaced.map(s => itemId({item: s})).filter(Boolean);
-    list.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: d.toLocaleString()},
-      el("span", {class: "t"}, d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"})),
+    list.append(el("div", {class: "e" + (isOther(a) ? " other" : ""), title: fmtDayTime(d)},
+      el("span", {class: "t"}, fmtTime(d)),
       el("span", {class: "item"}, itemLink(itemId(a)), rep.length ? el("span", {class: "rep"}, "replaces ", rep.map((r, j) => [j ? ", " : "", itemLink(r)])) : null),
       el("span", {class: "win", style: `color:var(--${clsOf(a.winner)})`}, a.winner),
       el("span", {class: "ans"}, answerTag(a)),
@@ -1138,7 +1134,7 @@ function activityView(g) {
       el("a", {href: "audit.html", class: "small"}, "Full audit log →")),
     auditErr ? el("div", {class: "banner", style: "margin:10px 14px"}, auditErr) : null,
     rows.map(e => { const d = at(e); return el("div", {class: "a"},
-      el("span", {class: "t"}, d ? d.toLocaleString(undefined, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "…"),
+      el("span", {class: "t"}, d ? fmtDayTime(d) : "…"),
       el("span", {class: "who"}, e.who, " ", el("span", {class: "small"}, AREA_LABEL[e.area] || e.area)),
       el("span", {class: "txt"}, e.text)); }),
     !rows.length && !auditErr ? el("div", {class: "empty"}, "No changes to this group in the loaded entries.") : null,

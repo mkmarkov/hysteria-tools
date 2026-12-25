@@ -75,7 +75,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 <header>
   <img class="logo" src="hysteria-logo.png" alt="Hysteria">
   <h1>Hysteria · Officer guide</h1>
-  <span class="small">Updated 8 Dec 2026</span>
+  <span class="small">Updated 25 Dec 2026</span>
 </header>
 
 <div class="wrap">
@@ -95,6 +95,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <a href="#players">Player list &amp; Discord names</a>
     <a href="#matching">Discord matching</a>
     <a href="#loot">Loot history</a>
+    <a href="#history">Raid history</a>
+    <a href="#armory">Armory</a>
     <a href="#audit">Audit log</a>
     <a href="#bot">Bot settings</a>
   </div>
@@ -122,7 +124,9 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <a class="card" href="#signups"><b>Sign-ups &amp; reminders</b><span>See who signed up, and remind the people who didn't.</span></a>
     <a class="card" href="#players"><b>Player list</b><span>Bring the guild list up to date from the in-game addon, and sync Discord names.</span></a>
     <a class="card" href="#matching"><b>Discord matching</b><span>Which character belongs to which Discord member. Fix it where it's wrong.</span></a>
-    <a class="card" href="#loot"><b>Loot history</b><span>Every loot council award, raid by raid.</span></a>
+    <a class="card" href="#loot"><b>Loot history</b><span>Every loot council award, by raid night, group or member.</span></a>
+    <a class="card" href="#history"><b>Raid history</b><span>Each raid run, who was there, the sign-up calendar and bench marks.</span></a>
+    <a class="card" href="#armory"><b>Armory</b><span>What each character wears, missing enchants and professions.</span></a>
     <a class="card" href="#audit"><b>Audit log</b><span>Every change anyone made on the site: who, when and what.</span></a>
   </div>
   <p class="small" style="margin-top:14px">Labels used in this guide: <span class="off">officers</span> needs an officer
@@ -133,6 +137,11 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   <h2>What's new</h2>
   <p class="lead">The latest changes, newest first.</p>
   <ul class="news">
+    <li><span class="d">25 Dec 2026</span>This guide now covers the <a href="#armory">Armory</a>, <a href="#history">Raid history</a> and
+      <a href="#loot">loot by group and member</a>.</li>
+    <li><span class="d">25 Dec 2026</span><a href="#history">Raid history</a>: past events in the calendar show their sign-up counts, and names
+      that only look alike are listed as <i>Maybe answered under another name</i>.</li>
+    <li><span class="d">25 Dec 2026</span>Raid history, Loot history, Armory and the logs show Bulgarian time, 24-hour clock.</li>
     <li><span class="d">8 Dec 2026</span>Group dashboard layout: overview and roster on the left, loot and schedule on the right,
       with no empty space between sections.</li>
     <li><span class="d">7 Dec 2026</span>This guide (<span class="ui">Pages</span> → <i>Officer guide</i>).</li>
@@ -154,7 +163,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
       <span class="ui">Officer unlock</span> on the Group dashboard.</li>
     <li>Paste your officer key and press <span class="ui primary">Unlock</span>. The button turns green: editing is on.</li>
     <li>That browser stays unlocked on every page of the site until you press <span class="ui">Lock</span>. The Schedule,
-      Matching, Audit log and Bot settings pages use the same unlock.</li>
+      Matching, Raid history, Audit log, Loot log and Bot settings pages use the same unlock.</li>
   </ol>
   <div class="warnbox"><b>Keep your key to yourself.</b> Everything you change is logged under your name in the
     <a href="#audit">Audit log</a>. If a key leaks, or an officer steps down, ask the site admin to revoke it: that locks
@@ -211,9 +220,9 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <tr><td><b>Overview</b></td><td>Raid size, bench, roles, classes, raid leader, the next raids and their Discord events, missing buffs.</td><td>(view only)</td></tr>
     <tr><td><b>Roster</b></td><td>Members by role, and the bench.</td><td>Change spec, set the leader, move between raid and bench or to another group,
       mark as <i>needs replacement</i>, remove; add guild characters (search, "Level 60 only"); rename, raid size, clear; copy as text; <span class="ui">⟳ Player list</span>.</td></tr>
+    <tr><td><b>Loot</b></td><td>This group's loot awards, and the items per player.</td><td>(view only)</td></tr>
     <tr><td><b>Schedule</b></td><td>Raid days, start time, event details, pictures, the next raid dates.</td><td>Edit them; create or delete each
       date's Discord event; <a href="#signups">sign-ups and reminders</a>.</td></tr>
-    <tr><td><b>Loot</b></td><td>This group's loot awards, and the items per player.</td><td>(view only)</td></tr>
     <tr><td><b>Activity</b> <span class="off">officers</span></td><td colspan="2">The group's recent changes from the audit log: who did what, and when.</td></tr>
   </table>
   <p>The <span class="ui">Bot online</span> / <span class="ui">Bot offline</span> pill shows whether the Discord bot is running.
@@ -314,13 +323,77 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   <h2>Loot history <span class="all">everyone</span></h2>
   <p class="lead">Every loot council award recorded by the guild addon (<a href="loot.html">Loot history</a>), newest first and
     grouped by raid night.</p>
+  <h3>By item</h3>
   <ul>
     <li>Each award shows the item, the winner, their answer (Need, Off spec, Free roll…), the boss and the raid group. Hover an
       item for its Wowhead tooltip.</li>
-    <li>Filter by search, raid group or boss. Click a winner to see everything they got.</li>
+    <li>Filter by search or boss. Click a winner to see everything they got.</li>
+    <li>When the winner swapped something out, the line says <i>replaces</i> and names the old item.</li>
     <li>Disenchant and bank awards are hidden unless you tick <i>Disenchant / bank</i>. Taken-back awards never show.</li>
     <li>Download what's shown as a CSV file.</li>
     <li>Awards appear once an officer's addon uploads them after the raid.</li>
+  </ul>
+  <h3>By group and member</h3>
+  <ul>
+    <li>The raid group buttons above the list show one group's loot, in both views. The number is how many awards it has.</li>
+    <li><span class="ui">Members</span> lists each character on the roster with their number of items and the date of the last one.
+      Alts are counted under their main. Press a column title to sort, or a member to see their items.</li>
+    <li>Tick <i>No loot yet</i> to see only members without any.</li>
+    <li>People with loot who aren't on that roster today are listed below the members.</li>
+    <li>Older awards are only counted after you press <span class="ui">Load 400 older</span> at the bottom.</li>
+  </ul>
+</section>
+
+<section id="history">
+  <h2>Raid history <span class="all">everyone</span></h2>
+  <p class="lead">Every raid run an officer's addon recorded (<a href="raids.html">Raid history</a>), with three views:
+    <span class="ui">Runs</span>, <span class="ui">Players</span> and <span class="ui">Calendar</span>.</p>
+  <h3>Runs</h3>
+  <ul>
+    <li>One line per run: date, raid group, zone, bosses killed, how many attended and the Warcraft Logs link. Filter by player,
+      raid group or zone.</li>
+    <li>Open a run for its bosses, attendance, loot, consumables, sign-ups and the roster members who weren't there.</li>
+    <li>Consumables come from officers' combat logs, so players far from the logging officer can be missed.</li>
+  </ul>
+  <h3>Players</h3>
+  <ul>
+    <li>One raid group at a time, counting only raids with 20 or more players.</li>
+    <li>For each person: runs attended, percentage, <i>Benched</i>, <i>Excused</i>, <i>No-show</i>, <i>Missed</i> and <i>Signed</i>,
+      then one column per run.</li>
+    <li><i>Signed</i> needs the sign-ups loaded. Press <span class="ui">Load sign-ups for all listed events</span> for full numbers.</li>
+  </ul>
+  <h3>Calendar</h3>
+  <ul>
+    <li>Upcoming and past raid events with their sign-up counts. The next few and the 10 newest past ones load by themselves;
+      open any other row to load it.</li>
+    <li>An open event shows who answered what, and who on the roster gave <b>No answer</b>.</li>
+    <li><b>Maybe answered under another name:</b> the Discord nickname looks like a character, but not enough to be sure. Check it
+      yourself. Fixing their <a href="#fixmatch">Discord name</a> helps.</li>
+    <li>The links open the Discord event and that night's runs, named by zone.</li>
+  </ul>
+  <h3>Bench marks <span class="off">officers</span></h3>
+  <ul>
+    <li>Bench marks switch on once the database rule is published. Until then the buttons don't show.</li>
+    <li>On a run, mark a person <span class="ui">Benched</span>, <span class="ui">Excused</span> or <span class="ui">No-show</span>,
+      under <i>Signed but didn't come</i> or <i>Roster members not in the raid</i>. <span class="ui">Clear</span> removes the mark.</li>
+    <li>Your mark counts before anything else. Without one: attended, then benched on the roster at raid time, then a Bench answer
+      on Raid-Helper, otherwise missed.</li>
+    <li>Every mark is written to the <a href="#audit">Audit log</a>.</li>
+  </ul>
+</section>
+
+<section id="armory">
+  <h2>Armory <span class="all">everyone</span></h2>
+  <p class="lead">What each guild character wears (<a href="armory.html">Armory</a>). Gear appears after the character logs in with
+    the guild addon and an officer's upload runs.</p>
+  <ul>
+    <li>The list shows raid group, missing enchants, level, item level, last report and the last raid night of the past two weeks.</li>
+    <li>Search by character (mains and alts are found too), or filter by missing enchants or raid group. The page link keeps the
+      filters, so you can share it.</li>
+    <li>Click a character for gear, enchants, professions and raid consumables.</li>
+    <li><i>No gear yet</i>: seen in a raid's combat log, but no gear reported.</li>
+    <li>The page keeps the list for a few minutes to load faster. <i>updated … ago</i> at the top shows its age;
+      <span class="ui">refresh</span> reads it again.</li>
   </ul>
 </section>
 
@@ -330,7 +403,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     (Priest) in one group with B (Mage) in another"</i>. In the <span class="ui">Pages</span> menu once you've unlocked.</p>
   <ul>
     <li>It covers roster changes, schedules, event, reminder and picture requests, player-list updates and Discord syncs,
-      Discord links, and bot settings.</li>
+      Discord links, bot settings and bench marks. The guild addon's loot council log is shown here too, under <i>Loot</i>.</li>
     <li>Filter by area or officer, search, and download as CSV.</li>
     <li>Nobody can edit or delete entries, and each one is checked against the officer's key, so the names are real.</li>
     <li>Each Group dashboard shows that group's part of the log under <b>Activity</b>.</li>
@@ -362,7 +435,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
     <li><b>Sign-ups:</b> a day or two before the raid, open <span class="ui">Sign-ups</span> on the event and send a reminder to
       those who haven't signed up.</li>
     <li><b>Raid night:</b> adjust the roster for who actually came: swap in from the bench, change specs.</li>
-    <li><b>After the raid:</b> the loot shows up in <a href="loot.html">Loot history</a> once the addon uploads it.</li>
+    <li><b>After the raid:</b> the loot shows up in <a href="loot.html">Loot history</a> once the addon uploads it. Check the run in
+      <a href="#history">Raid history</a> and mark who was benched.</li>
   </ol>
 </section>
 
@@ -406,7 +480,8 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
   <h3>Someone's character shows "Class unknown" or "not in guild"</h3>
   <p>The site only knows what the last guild export said. <a href="#players">Update the player list</a>.</p>
   <h3>Do other people see my changes?</h3>
-  <p>Yes, immediately, on every open page. Hiding groups and opening the Players list are the only things that affect just your screen.</p>
+  <p>Yes. The roster, Group dashboard and schedule update right away on every open page. Raid history shows a new bench mark when the page
+    is loaded again. Hiding groups and opening the Players list are the only things that affect just your screen.</p>
   <h3>Can I use it on my phone?</h3>
   <p>Yes. On a small screen the roster has a menu at the top for choosing groups and actions. The Group dashboard works best on a phone.</p>
   <h3>Something's missing from this guide</h3>

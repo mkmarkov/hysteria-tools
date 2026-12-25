@@ -80,11 +80,11 @@ async function fetchItem(id) {
 }
 
 // <a> with a 24px icon, the item name in quality colour and a Wowhead link. `known` = {n, q} from the loot award
-// (shown at once); the icon, the right database link and a missing name fill in when Wowhead answers.
-export function itemAnchor(id, known) {
+// (shown at once); the icon, the right database link and a missing name fill in when Wowhead answers. bare = text only, no icon.
+export function itemAnchor(id, known, bare) {
   const a = document.createElement("a");
   a.href = itemUrl(id, "classic"); a.target = "_blank"; a.rel = "noopener noreferrer";
-  a.style.cssText = "display:inline-flex;align-items:center;gap:6px;max-width:100%;vertical-align:middle";
+  if (!bare) a.style.cssText = "display:inline-flex;align-items:center;gap:6px;max-width:100%;vertical-align:middle";
   const ico = document.createElement("span");
   const box = "width:24px;height:24px;border-radius:5px;flex:none;border:1px solid #000;box-shadow:0 0 0 1px #3a3f4b;background:#1b1f27";
   ico.style.cssText = box;
@@ -93,7 +93,7 @@ export function itemAnchor(id, known) {
   nm.textContent = known && known.n ? known.n : `Item ${id}`;
   const colour = q => { if (QUALITY[q]) nm.style.color = QUALITY[q]; };
   if (known) colour(known.q);
-  a.append(ico, nm);
+  if (bare) a.append(nm); else a.append(ico, nm);
   // touch: a tap on the icon only shows or hides Wowhead's tooltip; a tap on the name follows the link
   let shown = false;
   a.addEventListener("click", e => {
@@ -107,7 +107,7 @@ export function itemAnchor(id, known) {
     a.href = itemUrl(id, info.db);
     if (!known || !known.n) nm.textContent = info.name;
     if (!known || !QUALITY[known.q]) colour(info.quality);
-    if (info.icon) {
+    if (info.icon && !bare) {
       const img = document.createElement("img");
       img.alt = ""; img.src = iconUrl(info.icon); img.loading = "lazy"; img.width = 24; img.height = 24; img.referrerPolicy = "no-referrer";
       img.style.cssText = box;

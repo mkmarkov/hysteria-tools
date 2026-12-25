@@ -9,11 +9,12 @@
 // addon's tools/align.py and writes d / k and the matching page's document.
 import { doc, collection, writeBatch, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { auditEntry, auditRef } from "./audit.js";
+import { fmtDayTime } from "./dates.js?v=1";
 
 const fold = s => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const nkey = n => fold(n).trim();
 const words = s => fold(s).match(/\p{L}+/gu) || [];
-export const fmtDay = ms => new Date(ms).toLocaleString(undefined, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+export const fmtDay = ms => fmtDayTime(ms);
 
 const MAIN_STOP = new Set(("alt alts of na main mains the on for char is my alter alterego ot twink and or healer heal tank dps holy " +
   "shadow prot resto feral warrior warlock mage priest druid shaman paladin rogue hunter hunt pala lock").split(" "));
